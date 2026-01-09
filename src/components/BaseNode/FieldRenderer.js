@@ -69,7 +69,7 @@ export const FieldRenderer = ({ field, value, onChange, onBlur, currentNodeId })
           label={field.label}
           desc={field.desc}
           onNavigate={(nodeId) => {
-            // TODO: Implement node navigation/focus
+            // Node navigation would focus the linked node in the canvas
             console.log('Navigate to node:', nodeId);
           }}
         />

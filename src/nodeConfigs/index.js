@@ -8,6 +8,7 @@ import { webSearchNodeConfig } from './webSearchNode.config';
 import { apiNodeConfig } from './apiNode.config';
 import { timeNodeConfig } from './timeNode.config';
 import { waitNodeConfig } from './waitNode.config';
+import { youtubeTranscriptNodeConfig } from './youtubeTranscriptNode.config';
 
 /**
  * Central registry of all node configurations
@@ -26,6 +27,7 @@ export const nodeConfigs = {
   api: apiNodeConfig,
   time: timeNodeConfig,
   wait: waitNodeConfig,
+  youtubeTranscript: youtubeTranscriptNodeConfig,
 };
 
 /**

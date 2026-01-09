@@ -21,6 +21,7 @@ export const PipelineToolbar = () => {
     { type: "api", label: "API" },
     { type: "time", label: "Time" },
     { type: "wait", label: "Wait" },
+    { type: "youtubeTranscript", label: "YouTube" },
   ];
 
   return (
