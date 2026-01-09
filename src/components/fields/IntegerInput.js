@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useStore } from '../../store';
 import { extractVariables } from '../../utils/variableExtractor';
 
@@ -17,9 +17,16 @@ const IntegerInput = ({ value = '', onChange, currentNodeId, fieldConfig }) => {
   const dropdownRef = useRef(null);
 
   const getAvailableVariables = useStore(state => state.getAvailableVariables);
+  // Subscribe to nodes to trigger re-render when any node changes
+  // This ensures availableVariables updates when source node output fields change
+  const nodes = useStore(state => state.nodes);
 
   // Get available INTEGER variables only (with cycle detection + type filtering)
-  const availableVariables = getAvailableVariables(currentNodeId, 'integer');
+  // Recalculate when nodes change (e.g., source node output fields update)
+  const availableVariables = useMemo(
+    () => getAvailableVariables(currentNodeId, 'integer'),
+    [getAvailableVariables, currentNodeId, nodes]
+  );
 
   // Check if current value has variables and validate types
   const variables = extractVariables(String(value));

@@ -24,6 +24,7 @@ export const FieldRenderer = ({ field, value, onChange, onBlur, currentNodeId })
         <TextField
           value={value ?? field.defaultValue ?? ''}
           onChange={handleChange}
+          onBlur={(val) => onBlur && onBlur(field.name, val)}
           currentNodeId={currentNodeId}
           fieldConfig={field}
         />
@@ -34,6 +35,7 @@ export const FieldRenderer = ({ field, value, onChange, onBlur, currentNodeId })
         <IntegerInput
           value={value ?? field.defaultValue ?? ''}
           onChange={handleChange}
+          onBlur={(val) => onBlur && onBlur(field.name, val)}
           currentNodeId={currentNodeId}
           fieldConfig={field}
         />
