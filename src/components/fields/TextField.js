@@ -1,10 +1,21 @@
+/**
+ * TextField Component - Smart Text Input with Variable Support
+ *
+ * Uses Slate.js for rich text editing with embedded variable chips.
+ * Features:
+ * - Two-step variable selection: type "{{" to trigger autocomplete
+ * - First select a node, then select an output field
+ * - Variables render as inline chips with delete functionality
+ * - Automatic edge creation when variables are added
+ * - Cycle detection prevents circular dependencies
+ * - Serializes to format: {{ nodeId.outputField }}
+ */
 import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { createEditor, Transforms, Editor, Range, Text } from 'slate';
 import { Slate, Editable, withReact, useFocused, useSelected, ReactEditor } from 'slate-react';
 import { withHistory } from 'slate-history';
 import { X, ChevronRight, Box } from 'lucide-react';
 import { useStore } from '../../store';
-// Hook for editor access
 import { useSlateStatic } from 'slate-react';
 
 // --- Types & Constants ---

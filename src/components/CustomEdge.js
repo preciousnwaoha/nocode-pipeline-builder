@@ -80,6 +80,7 @@ const CustomEdge = ({
         className={isPending ? 'react-flow__edge-path' : 'react-flow__edge-path'}
         d={edgePath}
         markerEnd={markerEnd}
+      
         style={{
           ...style,
           stroke: isPending ? '#f59e0b' : '#3b82f6', // orange for pending, blue for valid

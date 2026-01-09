@@ -1,70 +1,98 @@
-# Getting Started with Create React App
+# VectorShift Pipeline Builder - Frontend
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+A React-based visual pipeline builder with a config-driven node system, variable support, and dark/light theming.
 
-## Available Scripts
+## Quick Start
 
-In the project directory, you can run:
+```bash
+npm install
+npm start
+```
 
-### `npm start`
+The app runs at `http://localhost:3000`.
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+## Architecture Overview
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+### Config-Driven Node System
 
-### `npm test`
+All nodes use a single `BaseNode` component with configuration objects. To add a new node:
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+1. Create a config file in `src/nodeConfigs/` (see `webSearchNode.config.js` as example)
+2. Import and register in `src/nodeConfigs/index.js`
+3. Add to toolbar in `src/toolbar.js`
+4. Add counter in `src/store.js`
 
-### `npm run build`
+### Key Files
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+| File | Description |
+|------|-------------|
+| `src/nodeConfigs/index.js` | Central registry of all node configurations |
+| `src/components/BaseNode/BaseNode.js` | Universal node renderer - handles all node types |
+| `src/components/BaseNode/FieldRenderer.js` | Maps field types to UI components |
+| `src/components/fields/TextField.js` | Slate-based smart input with variable support |
+| `src/store.js` | Zustand store - manages nodes, edges, variables, theme |
+| `src/ui.js` | React Flow canvas with minimap and controls |
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+### Variable System
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+Variables use the format `{{ nodeId.outputField }}`. The TextField component:
+- Triggers autocomplete when user types `{{`
+- Uses two-step selection: first pick node, then output field
+- Renders variables as inline chips
+- Automatically creates edges when variables are added
+- Prevents circular dependencies via cycle detection
 
-### `npm run eject`
+### Theme System
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+- Uses Tailwind CSS with class-based dark mode
+- Theme persists in localStorage
+- Toggle via sun/moon icon in toolbar
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+## Node Configuration Schema
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+```javascript
+{
+  type: 'nodeType',           // Unique identifier
+  label: 'Display Name',      // Shown in toolbar and node header
+  description: 'Description', // Help text
+  icon: LucideIcon,           // Icon component from lucide-react
+  style: { width: 240 },      // Node dimensions
+  fields: [                   // Input fields
+    { type: 'text', name: 'fieldName', label: 'Label', defaultValue: '', desc: 'Help' }
+  ],
+  outputFields: [             // Output values exposed to other nodes
+    { label: 'output', type: 'text', desc: 'Description' }
+  ]
+}
+```
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
+### Field Types
 
-## Learn More
+- `text` - Smart text input with variable support
+- `integer` - Number input with variable support
+- `dropdown` - Select dropdown
+- `switch` - Boolean toggle
+- `node_link` - Link to another node
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+## Project Structure
 
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+```
+src/
+├── components/
+│   ├── BaseNode/
+│   │   ├── BaseNode.js      # Universal node renderer
+│   │   └── FieldRenderer.js # Field type dispatcher
+│   ├── fields/
+│   │   ├── TextField.js     # Slate-based variable input
+│   │   ├── IntegerInput.js  # Number input
+│   │   ├── Dropdown.js      # Select dropdown
+│   │   └── Switch.js        # Toggle switch
+│   └── CustomEdge.js        # Edge with disconnect button
+├── nodeConfigs/             # Node type configurations
+├── utils/
+│   └── variableExtractor.js # Regex parser for {{ }} syntax
+├── store.js                 # Zustand global state
+├── ui.js                    # React Flow canvas
+├── toolbar.js               # Node palette + theme toggle
+└── submit.js                # Backend integration
+```

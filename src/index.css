@@ -23,3 +23,66 @@ code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
     monospace;
 }
+
+/* ==========================================
+   React Flow Controls - Rounded + Themed
+   ========================================== */
+.react-flow__controls {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.react-flow__controls-button {
+  border-radius: 8px !important;
+  border: 1px solid #e2e8f0 !important;
+  background: #ffffff !important;
+  margin: 0 !important;
+  width: 28px !important;
+  height: 28px !important;
+  transition: background-color 0.2s ease;
+}
+
+.react-flow__controls-button:hover {
+  background: #f1f5f9 !important;
+}
+
+.react-flow__controls-button svg {
+  fill: #64748b;
+}
+
+/* Dark theme controls */
+.dark .react-flow__controls-button {
+  background: #1a1f2e !important;
+  border-color: #2d3548 !important;
+}
+
+.dark .react-flow__controls-button:hover {
+  background: #2d3548 !important;
+}
+
+.dark .react-flow__controls-button svg {
+  fill: #94a3b8 !important;
+}
+
+/* ==========================================
+   React Flow Minimap - Dark Theme Fix
+   ========================================== */
+.react-flow__minimap {
+  background-color: #ffffff !important;
+}
+
+.dark .react-flow__minimap {
+  background-color: #1a1f2e !important;
+}
+
+.dark .react-flow__minimap-mask {
+  fill: rgba(10, 14, 26, 0.6) !important;
+}
+
+.dark .react-flow__minimap-node {
+  fill: #3b82f6 !important;
+}

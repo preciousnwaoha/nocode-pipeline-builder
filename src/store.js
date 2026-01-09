@@ -1,313 +1,345 @@
 // src/store.js
 
 import { create } from "zustand";
-import {
-    applyNodeChanges,
-    applyEdgeChanges,
-    MarkerType,
-  } from 'reactflow';
-import { extractVariables } from './utils/variableExtractor';
-import { nodeConfigs } from './nodeConfigs';
+import { applyNodeChanges, applyEdgeChanges, MarkerType } from "reactflow";
+import { extractVariables } from "./utils/variableExtractor";
+import { nodeConfigs } from "./nodeConfigs";
 
 export const useStore = create((set, get) => ({
-    // Theme state with localStorage persistence
-    theme: typeof window !== 'undefined' ? (localStorage.getItem('theme') || 'dark') : 'dark',
+  // Theme state with localStorage persistence
+  theme:
+    typeof window !== "undefined"
+      ? localStorage.getItem("theme") || "dark"
+      : "dark",
 
-    setTheme: (theme) => {
-        localStorage.setItem('theme', theme);
-        set({ theme });
-    },
+  setTheme: (theme) => {
+    localStorage.setItem("theme", theme);
+    set({ theme });
+  },
 
-    toggleTheme: () => {
-        const newTheme = get().theme === 'dark' ? 'light' : 'dark';
-        localStorage.setItem('theme', newTheme);
-        set({ theme: newTheme });
-    },
+  toggleTheme: () => {
+    const newTheme = get().theme === "dark" ? "light" : "dark";
+    localStorage.setItem("theme", newTheme);
+    set({ theme: newTheme });
+  },
 
-    nodes: [],
-    edges: [],
-    nodeCounters: { input: 0, output: 0, text: 0, llm: 0, webSearch: 0, api: 0, time: 0, wait: 0, file: 0 },
+  nodes: [],
+  edges: [],
 
-    // Get unique node ID in format: type_index (e.g., input_0, llm_2)
-    getNodeID: (type) => {
-        const { nodeCounters } = get();
-        const count = nodeCounters[type] || 0;
-        set({ nodeCounters: { ...nodeCounters, [type]: count + 1 } });
-        return `${type}_${count}`;
-    },
+  // used for id creation
+  nodeCounters: {
+    input: 0,
+    output: 0,
+    text: 0,
+    llm: 0,
+    webSearch: 0,
+    api: 0,
+    time: 0,
+    wait: 0,
+    file: 0,
+    youtubeTranscript: 0,
+  },
 
-    addNode: (node) => {
-        set({
-            nodes: [...get().nodes, node]
-        });
-    },
+  // Get unique node ID in format: type_index (e.g., input_0, llm_2)
+  getNodeID: (type) => {
+    const { nodeCounters } = get();
+    const count = nodeCounters[type] || 0;
+    set({ nodeCounters: { ...nodeCounters, [type]: count + 1 } });
+    return `${type}_${count}`;
+  },
 
-    onNodesChange: (changes) => {
-      set({
-        nodes: applyNodeChanges(changes, get().nodes),
-      });
-      // Sync edges when nodes are deleted
-      const deletedNodes = changes.filter(c => c.type === 'remove');
-      if (deletedNodes.length > 0) {
-        get().syncEdgesWithVariables();
-      }
-    },
+  addNode: (node) => {
+    set({
+      nodes: [...get().nodes, node],
+    });
+  },
 
-    onEdgesChange: (changes) => {
-      set({
-        edges: applyEdgeChanges(changes, get().edges),
-      });
-    },
+  onNodesChange: (changes) => {
+    set({
+      nodes: applyNodeChanges(changes, get().nodes),
+    });
+    // Sync edges when nodes are deleted
+    const deletedNodes = changes.filter((c) => c.type === "remove");
+    if (deletedNodes.length > 0) {
+      get().syncEdgesWithVariables();
+    }
+  },
 
-    // Manual edge creation (drag from handle to handle) creates PENDING edge
-    onConnect: (connection) => {
-      const { edges } = get();
-      const newEdge = {
-        ...connection,
-        id: `${connection.source}->${connection.target}`,
-        type: 'customEdge',
-        animated: true,
-        markerEnd: { type: MarkerType.Arrow, height: '20px', width: '20px' },
-        data: { isPending: true } // Mark as pending - needs variable to be valid
-      };
-      set({ edges: [...edges, newEdge] });
-    },
+  onEdgesChange: (changes) => {
+    set({
+      edges: applyEdgeChanges(changes, get().edges),
+    });
+  },
 
-    updateNodeField: (nodeId, fieldName, fieldValue) => {
-      set({
-        nodes: get().nodes.map((node) => {
-          if (node.id === nodeId) {
-            return {
-                ...node,
-                data: { ...node.data, [fieldName]: fieldValue }
-            };
-          }
-          return node;
-        }),
-      });
+  // Manual edge creation (drag from handle to handle) creates PENDING edge
+  onConnect: (connection) => {
+    const { edges } = get();
+    const newEdge = {
+      ...connection,
+      id: `${connection.source}->${connection.target}`,
+      type: "customEdge",
+      animated: true,
+      markerEnd: { type: MarkerType.Arrow, height: "20px", width: "20px" },
+      data: { isPending: true }, // Mark as pending - needs variable to be valid
+    };
+    set({ edges: [...edges, newEdge] });
+  },
 
-      // Special case: Input node type change updates output fields dynamically
-      const node = get().nodes.find(n => n.id === nodeId);
-      if (node && node.data.nodeType === 'input' && fieldName === 'inputType') {
-        // Force re-sync to update available variables for other nodes
-        setTimeout(() => get().syncEdgesWithVariables(), 100);
-      } else {
-        // Always sync edges after field changes (debounced)
-        get().syncEdgesWithVariables();
-      }
-    },
-
-    // Get dynamic output fields for a node (handles Input node's conditional outputs)
-    getNodeOutputFields: (nodeId) => {
-      const { nodes } = get();
-      const node = nodes.find(n => n.id === nodeId);
-      if (!node) return [];
-
-      const config = nodeConfigs[node.data.nodeType];
-      if (!config) return [];
-
-      // Special case: Input node has dynamic output fields based on inputType
-      if (node.data.nodeType === 'input') {
-        const inputType = node.data.inputType || 'Text Field';
-        if (inputType === 'Text Field') {
-          return [{ label: 'text', type: 'text', desc: 'Input text content' }];
-        } else if (inputType === 'File') {
-          return [
-            { label: 'file', type: 'file', desc: 'Uploaded file' },
-            { label: 'parsed_text', type: 'text', desc: 'Parsed file content' },
-            { label: 'file_name', type: 'text', desc: 'File name' }
-          ];
+  updateNodeField: (nodeId, fieldName, fieldValue) => {
+    set({
+      nodes: get().nodes.map((node) => {
+        if (node.id === nodeId) {
+          return {
+            ...node,
+            data: { ...node.data, [fieldName]: fieldValue },
+          };
         }
+        return node;
+      }),
+    });
+
+    // Special case: Input node type change updates output fields dynamically
+    const node = get().nodes.find((n) => n.id === nodeId);
+    if (node && node.data.nodeType === "input" && fieldName === "inputType") {
+      // Force re-sync to update available variables for other nodes
+      setTimeout(() => get().syncEdgesWithVariables(), 100);
+    } else {
+      // Always sync edges after field changes (debounced)
+      get().syncEdgesWithVariables();
+    }
+  },
+
+  // Get dynamic output fields for a node (handles Input node's conditional outputs)
+  getNodeOutputFields: (nodeId) => {
+    const { nodes } = get();
+    const node = nodes.find((n) => n.id === nodeId);
+    if (!node) return [];
+
+    const config = nodeConfigs[node.data.nodeType];
+    if (!config) return [];
+
+    // Special case: Input node has dynamic output fields based on inputType
+    if (node.data.nodeType === "input") {
+      const inputType = node.data.inputType || "Text Field";
+      if (inputType === "Text Field") {
+        return [{ label: "text", type: "text", desc: "Input text content" }];
+      } else if (inputType === "File") {
+        return [
+          { label: "file", type: "file", desc: "Uploaded file" },
+          { label: "parsed_text", type: "text", desc: "Parsed file content" },
+          { label: "file_name", type: "text", desc: "File name" },
+        ];
       }
+    }
 
-      return config.outputFields || [];
-    },
+    return config.outputFields || [];
+  },
 
-    // Validate if a variable reference is valid (node exists and has that output field)
-    isValidVariable: (nodeId, outputField) => {
-      const { nodes } = get();
-      const node = nodes.find(n => n.id === nodeId);
-      if (!node) return false;
+  // Validate if a variable reference is valid (node exists and has that output field)
+  isValidVariable: (nodeId, outputField) => {
+    const { nodes } = get();
+    const node = nodes.find((n) => n.id === nodeId);
+    if (!node) return false;
 
-      const outputFields = get().getNodeOutputFields(nodeId);
-      return outputFields.some(field => field.label === outputField);
-    },
+    const outputFields = get().getNodeOutputFields(nodeId);
+    return outputFields.some((field) => field.label === outputField);
+  },
 
-    // Extract all variables used in a node's text/integer fields
-    extractNodeVariables: (nodeId) => {
-      const { nodes } = get();
-      const node = nodes.find(n => n.id === nodeId);
-      if (!node) return [];
+  // Extract all variables used in a node's text/integer fields
+  extractNodeVariables: (nodeId) => {
+    const { nodes } = get();
+    const node = nodes.find((n) => n.id === nodeId);
+    if (!node) return [];
 
-      const config = nodeConfigs[node.data.nodeType];
-      if (!config) return [];
+    const config = nodeConfigs[node.data.nodeType];
+    if (!config) return [];
 
-      const variables = new Map(); // Use Map to deduplicate
+    const variables = new Map(); // Use Map to deduplicate
 
-      config.fields
-        .filter(field => ['text', 'integer'].includes(field.type))
-        .forEach(field => {
-          const value = node.data[field.name];
-          if (value) {
-            const extracted = extractVariables(value);
-            extracted.forEach(v => {
-              const key = `${v.nodeId}:${v.outputField}`;
-              variables.set(key, { nodeId: v.nodeId, outputField: v.outputField });
+    config.fields
+      .filter((field) => ["text", "integer"].includes(field.type))
+      .forEach((field) => {
+        const value = node.data[field.name];
+        if (value) {
+          const extracted = extractVariables(value);
+          extracted.forEach((v) => {
+            const key = `${v.nodeId}:${v.outputField}`;
+            variables.set(key, {
+              nodeId: v.nodeId,
+              outputField: v.outputField,
             });
-          }
-        });
-
-      return Array.from(variables.values());
-    },
-
-    // Build dependency graph: nodeId -> [dependencies]
-    buildDependencyMap: () => {
-      const { nodes } = get();
-      const map = new Map();
-
-      nodes.forEach(node => {
-        const vars = get().extractNodeVariables(node.id);
-        const dependencies = vars.map(v => v.nodeId);
-        map.set(node.id, dependencies);
-      });
-
-      return map;
-    },
-
-    // Get all nodes that depend on the given node (for cycle detection)
-    getDependentNodes: (nodeId, dependencyMap) => {
-      const dependents = new Set();
-
-      const traverse = (currentId) => {
-        for (const [node, deps] of dependencyMap.entries()) {
-          if (deps.includes(currentId) && !dependents.has(node)) {
-            dependents.add(node);
-            traverse(node); // Recursively find transitive dependents
-          }
-        }
-      };
-
-      traverse(nodeId);
-      return dependents;
-    },
-
-    // Get all available variables for autocomplete (with cycle detection + type filtering)
-    getAvailableVariables: (currentNodeId, filterType = null) => {
-      const { nodes } = get();
-      const dependencyMap = get().buildDependencyMap();
-      const dependents = get().getDependentNodes(currentNodeId, dependencyMap);
-
-      const availableVariables = [];
-
-      nodes
-        .filter(node => node.id !== currentNodeId && !dependents.has(node.id))
-        .forEach(node => {
-          const config = nodeConfigs[node.data.nodeType];
-          if (!config) return;
-
-          const outputFields = get().getNodeOutputFields(node.id);
-
-          outputFields
-            .filter(field => !filterType || field.type === filterType)
-            .forEach(field => {
-              availableVariables.push({
-                nodeId: node.id,
-                nodeName: node.data.name || node.id,
-                nodeLabel: config.label,
-                nodeIcon: config.icon,
-                outputField: field.label,
-                outputType: field.type,
-                outputDesc: field.desc
-              });
-            });
-        });
-
-      return availableVariables;
-    },
-
-    // Synchronize edges with variables used in fields (THE CORE MAGIC)
-    syncEdgesWithVariables: () => {
-      const { nodes, edges } = get();
-      const newEdges = [];
-      const edgeMap = new Map(); // Track source->target pairs
-
-      // Step 1: Create edges based on variables used
-      nodes.forEach(targetNode => {
-        const vars = get().extractNodeVariables(targetNode.id);
-        const sourceNodes = new Set(vars.map(v => v.nodeId));
-
-        sourceNodes.forEach(sourceId => {
-          const edgeId = `${sourceId}->${targetNode.id}`;
-          const existingEdge = edges.find(e => e.source === sourceId && e.target === targetNode.id);
-
-          if (existingEdge) {
-            // Upgrade pending edge to valid (or keep valid)
-            newEdges.push({
-              ...existingEdge,
-              type: 'customEdge',
-              animated: true,
-              markerEnd: { type: MarkerType.Arrow, height: '20px', width: '20px' },
-              data: { ...existingEdge.data, isPending: false }
-            });
-          } else {
-            // Create new valid edge
-            newEdges.push({
-              id: edgeId,
-              source: sourceId,
-              target: targetNode.id,
-              type: 'customEdge',
-              animated: true,
-              markerEnd: { type: MarkerType.Arrow, height: '20px', width: '20px' },
-              data: { isPending: false }
-            });
-          }
-
-          edgeMap.set(edgeId, true);
-        });
-      });
-
-      // Step 2: Preserve manually-created pending edges (user dragged but no variable yet)
-      edges.forEach(edge => {
-        const edgeId = `${edge.source}->${edge.target}`;
-        if (!edgeMap.has(edgeId) && edge.data?.isPending) {
-          newEdges.push(edge);
+          });
         }
       });
 
-      set({ edges: newEdges });
-    },
+    return Array.from(variables.values());
+  },
 
-    // Rename node and update all variable references
-    renameNode: (nodeId, newName) => {
-      const { nodes } = get();
+  // Build dependency graph: nodeId -> [dependencies]
+  buildDependencyMap: () => {
+    const { nodes } = get();
+    const map = new Map();
 
-      // Sanitize: replace spaces with underscores
-      const sanitizedName = newName.replace(/\s+/g, '_');
+    nodes.forEach((node) => {
+      const vars = get().extractNodeVariables(node.id);
+      const dependencies = vars.map((v) => v.nodeId);
+      map.set(node.id, dependencies);
+    });
 
-      // Check uniqueness
-      const isDuplicate = nodes.some(n => n.id !== nodeId && (n.data.name === sanitizedName || n.id === sanitizedName));
-      if (isDuplicate) {
-        console.warn(`Node name "${sanitizedName}" already exists`);
-        return false;
+    return map;
+  },
+
+  // Get all nodes that depend on the given node (for cycle detection)
+  getDependentNodes: (nodeId, dependencyMap) => {
+    const dependents = new Set();
+
+    const traverse = (currentId) => {
+      for (const [node, deps] of dependencyMap.entries()) {
+        if (deps.includes(currentId) && !dependents.has(node)) {
+          dependents.add(node);
+          traverse(node); // Recursively find transitive dependents
+        }
       }
+    };
 
-      // Update the node's name
-      set({
-        nodes: nodes.map(node => {
-          if (node.id === nodeId) {
-            return {
-              ...node,
-              data: { ...node.data, name: sanitizedName }
-            };
-          }
-          return node;
-        })
+    traverse(nodeId);
+    return dependents;
+  },
+
+  // Get all available variables for autocomplete (with cycle detection + type filtering)
+  getAvailableVariables: (currentNodeId, filterType = null) => {
+    const { nodes } = get();
+    const dependencyMap = get().buildDependencyMap();
+    const dependents = get().getDependentNodes(currentNodeId, dependencyMap);
+
+    const availableVariables = [];
+
+    nodes
+      .filter((node) => node.id !== currentNodeId && !dependents.has(node.id))
+      .forEach((node) => {
+        const config = nodeConfigs[node.data.nodeType];
+        if (!config) return;
+
+        const outputFields = get().getNodeOutputFields(node.id);
+
+        outputFields
+          .filter((field) => !filterType || field.type === filterType)
+          .forEach((field) => {
+            availableVariables.push({
+              nodeId: node.id,
+              nodeName: node.data.name || node.id,
+              nodeLabel: config.label,
+              nodeIcon: config.icon,
+              outputField: field.label,
+              outputType: field.type,
+              outputDesc: field.desc,
+            });
+          });
       });
 
-      // Note: We keep node.id unchanged, only update data.name
-      // Variables still reference the original node.id (e.g., input_0)
-      // The displayed name is node.data.name
+    return availableVariables;
+  },
 
-      return true;
-    },
-  }));
+  // Synchronize edges with variables used in fields
+  syncEdgesWithVariables: () => {
+    const { nodes, edges } = get();
+    const newEdges = [];
+    const edgeMap = new Map(); // Track source->target pairs
+
+    // Step 1: Create edges based on variables used
+    nodes.forEach((targetNode) => {
+      const vars = get().extractNodeVariables(targetNode.id);
+      const sourceNodes = new Set(vars.map((v) => v.nodeId));
+
+      sourceNodes.forEach((sourceId) => {
+        const edgeId = `${sourceId}->${targetNode.id}`;
+        const existingEdge = edges.find(
+          (e) => e.source === sourceId && e.target === targetNode.id
+        );
+
+        if (existingEdge) {
+          // Upgrade pending edge to valid (or keep valid)
+          newEdges.push({
+            ...existingEdge,
+            type: "customEdge",
+            animated: true,
+            markerEnd: {
+              type: MarkerType.Arrow,
+              height: "20px",
+              width: "20px",
+              // color: "blue",
+              
+            },
+            data: { ...existingEdge.data, isPending: false },
+          });
+        } else {
+          // Create new valid edge
+          newEdges.push({
+            id: edgeId,
+            source: sourceId,
+            target: targetNode.id,
+            type: "customEdge",
+            animated: true,
+            markerEnd: {
+              type: MarkerType.Arrow,
+              height: "20px",
+              width: "20px",
+              // color: "blue",
+            },
+            data: { isPending: false },
+          });
+        }
+
+        edgeMap.set(edgeId, true);
+      });
+    });
+
+    // Step 2: Preserve manually-created pending edges (user dragged but no variable yet)
+    edges.forEach((edge) => {
+      const edgeId = `${edge.source}->${edge.target}`;
+      if (!edgeMap.has(edgeId) && edge.data?.isPending) {
+        newEdges.push(edge);
+      }
+    });
+
+    set({ edges: newEdges });
+  },
+
+  // Rename node and update all variable references
+  renameNode: (nodeId, newName) => {
+    const { nodes } = get();
+
+    // Sanitize: replace spaces with underscores
+    const sanitizedName = newName.replace(/\s+/g, "_");
+
+    // Check uniqueness
+    const isDuplicate = nodes.some(
+      (n) =>
+        n.id !== nodeId &&
+        (n.data.name === sanitizedName || n.id === sanitizedName)
+    );
+    if (isDuplicate) {
+      console.warn(`Node name "${sanitizedName}" already exists`);
+      return false;
+    }
+
+    // Update the node's name
+    set({
+      nodes: nodes.map((node) => {
+        if (node.id === nodeId) {
+          return {
+            ...node,
+            data: { ...node.data, name: sanitizedName },
+          };
+        }
+        return node;
+      }),
+    });
+
+    // Note: We keep node.id unchanged, only update data.name
+    // Variables still reference the original node.id (e.g., input_0)
+    // The displayed name is node.data.name
+
+    return true;
+  },
+}));
