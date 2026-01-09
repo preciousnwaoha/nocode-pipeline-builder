@@ -34,6 +34,7 @@ const selector = (state) => ({
   onNodesChange: state.onNodesChange,
   onEdgesChange: state.onEdgesChange,
   onConnect: state.onConnect,
+  theme: state.theme,
 });
 
 export const PipelineUI = () => {
@@ -46,8 +47,16 @@ export const PipelineUI = () => {
       addNode,
       onNodesChange,
       onEdgesChange,
-      onConnect
+      onConnect,
+      theme
     } = useStore(selector, shallow);
+
+    // Theme-aware colors
+    const isDark = theme === 'dark';
+    const bgColor = isDark ? '#0a0e1a' : '#e2e8f0';
+    const gridColor = isDark ? '#2d3548' : '#94a3b8';
+    const nodeColor = isDark ? '#1a1f2e' : '#e2e8f0';
+    const maskColor = isDark ? 'rgba(10, 14, 26, 0.6)' : 'rgba(148, 163, 184, 0.4)';
 
     const getInitNodeData = (nodeID, type) => {
       let nodeData = { id: nodeID, nodeType: `${type}` };
@@ -102,7 +111,7 @@ export const PipelineUI = () => {
     }, []);
 
     return (
-        <div ref={reactFlowWrapper} className="w-full h-[calc(100vh-200px)] bg-background">
+        <div ref={reactFlowWrapper} className="w-full h-[calc(100vh-200px)] transition-colors" style={{ backgroundColor: bgColor }}>
             <ReactFlow
                 nodes={nodes}
                 edges={edges}
@@ -116,18 +125,23 @@ export const PipelineUI = () => {
                 edgeTypes={edgeTypes}
                 proOptions={proOptions}
                 snapGrid={[gridSize, gridSize]}
-                connectionLineType='smoothstep'
+                connectionLineType='bezier'
+                connectionLineStyle={{
+                    stroke: '#64748b',
+                    strokeWidth: 2,
+                    strokeDasharray: '5,5',
+                }}
             >
                 <Background
-                    color="#2d3548"
+                    color={gridColor}
                     gap={gridSize}
-                    className="bg-background"
+                    style={{ backgroundColor: bgColor }}
                 />
-                <Controls className="!bg-surface !border !border-border !rounded-lg" />
+                <Controls className="!bg-white dark:!bg-surface !border !border-slate-200 dark:!border-border !rounded-lg" />
                 <MiniMap
-                    nodeColor="#1a1f2e"
-                    maskColor="rgba(10, 14, 26, 0.6)"
-                    className="!bg-surface !border !border-border !rounded-lg"
+                    nodeColor={nodeColor}
+                    maskColor={maskColor}
+                    className="!bg-white dark:!bg-surface !border !border-slate-200 dark:!border-border !rounded-lg"
                 />
             </ReactFlow>
         </div>

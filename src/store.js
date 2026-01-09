@@ -10,6 +10,20 @@ import { extractVariables } from './utils/variableExtractor';
 import { nodeConfigs } from './nodeConfigs';
 
 export const useStore = create((set, get) => ({
+    // Theme state with localStorage persistence
+    theme: typeof window !== 'undefined' ? (localStorage.getItem('theme') || 'dark') : 'dark',
+
+    setTheme: (theme) => {
+        localStorage.setItem('theme', theme);
+        set({ theme });
+    },
+
+    toggleTheme: () => {
+        const newTheme = get().theme === 'dark' ? 'light' : 'dark';
+        localStorage.setItem('theme', newTheme);
+        set({ theme: newTheme });
+    },
+
     nodes: [],
     edges: [],
     nodeCounters: { input: 0, output: 0, text: 0, llm: 0, webSearch: 0, api: 0, time: 0, wait: 0, file: 0 },

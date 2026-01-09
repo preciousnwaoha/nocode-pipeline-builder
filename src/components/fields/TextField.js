@@ -109,7 +109,7 @@ const VariableElement = ({ attributes, children, element }) => {
 
 
 // --- MAIN COMPONENT ---
-const TextField = ({ value = '', onChange, onBlur, currentNodeId }) => {
+const TextField = ({ value = '', onChange, onBlur, currentNodeId, minRows = 2, maxRows = 6 }) => {
   // Create editor - we'll recreate it when external value changes
   const [editorKey, setEditorKey] = useState(0);
   const editor = useMemo(
@@ -357,7 +357,11 @@ const TextField = ({ value = '', onChange, onBlur, currentNodeId }) => {
             onKeyDown={handleKeyDown}
             onBlur={handleBlur}
             placeholder="Type {{ to add variable..."
-            className="outline-none min-h-[60px]"
+            className="outline-none overflow-y-auto"
+            style={{
+              minHeight: `${minRows * 24}px`,
+              maxHeight: `${maxRows * 24}px`,
+            }}
             spellCheck={false}
         />
         

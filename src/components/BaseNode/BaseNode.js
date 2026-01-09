@@ -6,8 +6,9 @@ import { FieldRenderer } from "./FieldRenderer";
 import {
   CircleXIcon,
   InfoIcon,
-  PanelRightCloseIcon,
-  PanelRightOpenIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
+  Plus,
 } from "lucide-react";
 
 /**
@@ -24,10 +25,16 @@ export const BaseNode = ({ id, data, config }) => {
   const getNodeOutputFields = useStore((state) => state.getNodeOutputFields);
   const extractNodeVariables = useStore((state) => state.extractNodeVariables);
   const isValidVariable = useStore((state) => state.isValidVariable);
+  const onNodesChange = useStore((state) => state.onNodesChange);
   const edges = useStore((state) => state.edges);
   const nodes = useStore((state) => state.nodes);
 
-  const [outputsShown, setOutputsShown] = useState(true);
+  // Handle node deletion
+  const handleDeleteNode = () => {
+    onNodesChange([{ type: "remove", id }]);
+  };
+
+  const [outputsShown, setOutputsShown] = useState(false);
 
   // Check for invalid variable references in this node
   const usedVariables = extractNodeVariables(id);
@@ -100,33 +107,41 @@ export const BaseNode = ({ id, data, config }) => {
   // Get dynamic output fields for this node
   const outputFields = getNodeOutputFields(id);
 
-  // Render dynamic source handles based on output fields
-  const renderSourceHandles = () => {
+  // Render single source handle (centered vertically) with plus icon
+  // One handle gives access to all output fields via the variable system
+  const renderSourceHandle = () => {
     if (!outputFields || outputFields.length === 0) return null;
 
-    return outputFields.map((field, index) => {
-      const total = outputFields.length;
-      const topPercent = ((index + 1) / (total + 1)) * 100;
-
-      return (
+    return (
+      <div
+        className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 z-10"
+        style={{ width: "1rem", height: "1rem" }}
+      >
         <Handle
-          key={`source-${field.label}`}
           type="source"
           position={Position.Right}
-          id={`${id}-${field.label}`}
+          id={`${id}-output`}
           style={{
-            top: `${topPercent}%`,
-            width: "0.6rem",
-            height: "0.6rem",
+            position: "relative",
+            top: 0,
+            left: 0,
+            transform: "none",
+            width: "100%",
+            height: "100%",
             border: "1.5px solid white",
           }}
-          className=" !bg-blue-500"
+          className="!bg-primary-500"
         />
-      );
-    });
+        <Plus
+          size={8}
+          className="absolute inset-0 m-auto text-white pointer-events-none"
+          strokeWidth={3}
+        />
+      </div>
+    );
   };
 
-  // Render single target handle (centered vertically)
+  // Render single target handle (centered vertically) with plus icon
   // Input node should NOT have a target handle (it's a source-only node)
   const renderTargetHandle = () => {
     if (data.nodeType === "input") {
@@ -134,18 +149,31 @@ export const BaseNode = ({ id, data, config }) => {
     }
 
     return (
-      <Handle
-        type="target"
-        position={Position.Left}
-        id={`${id}-target`}
-        style={{
-          top: "50%",
-          width: "0.6rem",
-          height: "0.6rem",
-          border: "1.5px solid white",
-        }}
-        className=" !bg-blue-500"
-      />
+      <div
+        className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 z-10"
+        style={{ width: "1rem", height: "1rem" }}
+      >
+        <Handle
+          type="target"
+          position={Position.Left}
+          id={`${id}-target`}
+          style={{
+            position: "relative",
+            top: 0,
+            left: 0,
+            transform: "none",
+            width: "100%",
+            height: "100%",
+            border: "1.5px solid white",
+          }}
+          className="!bg-primary-500"
+        />
+        <Plus
+          size={10}
+          className="absolute inset-0 m-auto text-white pointer-events-none"
+          strokeWidth={3}
+        />
+      </div>
     );
   };
 
@@ -180,7 +208,7 @@ export const BaseNode = ({ id, data, config }) => {
 
   return (
     <div
-      className="relative bg-white border-2 border-gray-300 rounded-lg shadow-lg hover:shadow-xl transition-all p-1 "
+      className="relative bg-white border-2 border-blue-200 rounded-xl shadow-lg hover:shadow-xl transition-all p-1 pb-2"
       style={{
         minWidth: nodeWidth,
         width: nodeWidth,
@@ -193,7 +221,7 @@ export const BaseNode = ({ id, data, config }) => {
 
       {/* Node header with icon and label */}
       <div className="border border-slate-300 rounded-md bg-slate-200 px-1 py-1 mb-2">
-        <div className="flex justify-between items-center gap-2 mb-2 ">
+        <div className="flex justify-between items-center gap-2 mb-1 ">
           <div className="flex items-center gap-2">
             {IconComponent && (
               <IconComponent
@@ -211,8 +239,8 @@ export const BaseNode = ({ id, data, config }) => {
             {/* Remove node */}
             <CircleXIcon
               size={16}
-              className="text-slate-600 hover:text-slate-700 flex-shrink-0"
-              // onClick={}
+              className="text-slate-600 hover:text-red-700 flex-shrink-0 transition-colors"
+              onClick={handleDeleteNode}
             />
           </div>
         </div>
@@ -237,7 +265,7 @@ export const BaseNode = ({ id, data, config }) => {
             onChange={(e) => setTempName(e.target.value)}
             onBlur={handleNameBlur}
             onKeyDown={handleNameKeyDown}
-            className="nodrag nopan w-full px-2 py-1 text-xs font-mono border border-blue-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="nodrag nopan w-full px-2 py-1 text-xs font-mono border border-primary-500 rounded focus:outline-none focus:ring-2 focus:ring-primary-500"
             autoFocus
           />
         ) : (
@@ -337,35 +365,59 @@ export const BaseNode = ({ id, data, config }) => {
         </div>
       )}
 
-      {/* Render source handles (dynamic based on output fields) */}
-      {renderSourceHandles()}
+      {/* Render single source handle */}
+      {renderSourceHandle()}
 
-      {/* Output fields */}
-      {!outputsShown && (
+      {/* Output fields sidebar - LEFT side of node */}
+      {!outputsShown && outputFields && outputFields.length > 0 && (
         <div
-          className="nodrag nopan border border-blue-200 bg-blue-100 rounded-r-md p-1 absolute left-full top-1 cursor-pointer "
+          className="nodrag nopan border border-blue-200 bg-blue-100 rounded-r-md p-1 absolute left-full top-1 cursor-pointer transition-all duration-200"
           onClick={() => setOutputsShown(true)}
         >
-          <PanelRightOpenIcon size={16} className="text-primary-700" />
+          <PanelLeftOpenIcon size={16} className="text-primary-700" />
         </div>
       )}
-      {outputsShown && (
-        <div className=" border border-blue-200 bg-white rounded-r-md absolute left-full top-0  h-full w-36 overflow-hidden">
-          <div className="flex items-center gap-1 border-b border-primary-400 bg-slate-300 p-1">
+      {outputsShown && outputFields && outputFields.length > 0 && (
+        <div className="border border-blue-200  bg-white rounded-r-xl absolute left-full top-0 h-full w-36 overflow-hidden transition-all duration-200 -translate-x-1 -z-10 pl-1">
+          <div className="flex items-center gap-2 border-b border-primary-400 bg-slate-200 p-1.5">
             <div
               className="nodrag nopan cursor-pointer"
               onClick={() => setOutputsShown(false)}
             >
-              <PanelRightCloseIcon
+              <PanelLeftCloseIcon
                 size={16}
                 className="text-primary-700 hover:text-primary-600"
               />
             </div>
 
-            <h4>Output fields</h4>
+            <h4 className="text-xs font-medium">Outputs fields</h4>
           </div>
 
           {/* Show available output fields */}
+          <div className="p-2 space-y-2">
+            {outputFields.map((field) => (
+              <div
+                key={field.label}
+                className="flex items-center justify-between gap-1 mb-0.5"
+              >
+                <div className="flex-col">
+                  <div className="text-[0.65rem] text-left font-medium text-gray-800">
+                    {field.label}
+                  </div>
+
+                  {field.desc && (
+                    <p className="text-[0.5rem] text-gray-500">{field.desc}</p>
+                  )}
+                </div>
+
+                <div>
+                  <span className="px-1 py-0.5 bg-blue-100 rounded text-[0.6rem] text-primary-700 capitalize mb-1">
+                    {field.type}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>
