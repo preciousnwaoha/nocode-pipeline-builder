@@ -1,438 +1,421 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
+import { createEditor, Transforms, Editor, Range, Text } from 'slate';
+import { Slate, Editable, withReact, useFocused, useSelected, ReactEditor } from 'slate-react';
+import { withHistory } from 'slate-history';
+import { X, ChevronRight, Box } from 'lucide-react';
 import { useStore } from '../../store';
-import { extractVariables } from '../../utils/variableExtractor';
+// Hook for editor access
+import { useSlateStatic } from 'slate-react';
 
-/**
- * TextField component with variable autocomplete and inline chip display
- * Variables look like chips but are fully editable text
- */
-const TextField = ({ value = '', onChange, currentNodeId, minRows = 3, maxRows = 6 }) => {
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [dropdownStep, setDropdownStep] = useState(1);
-  const [selectedNodeForVariable, setSelectedNodeForVariable] = useState(null);
+// --- Types & Constants ---
+const VARIABLE_NODE_TYPE = 'variable';
 
-  const editorRef = useRef(null);
-  const dropdownRef = useRef(null);
-  const prevVariablesRef = useRef([]);
-  const debounceTimerRef = useRef(null);
-  const isInitializedRef = useRef(false);
-  const cursorPositionRef = useRef(0); // Track cursor position when {{ is typed
+// --- Utility: Serialization ---
+const serialize = (nodes) => {
+  return nodes.map(n => {
+    if (Text.isText(n)) return n.text;
+    if (n.type === VARIABLE_NODE_TYPE) return `{{ ${n.nodeId}.${n.outputField} }}`;
+    // Handle paragraph/block nodes by serializing their children
+    if (n.children) return serialize(n.children);
+    return '';
+  }).join('');
+};
 
-  const getAvailableVariables = useStore(state => state.getAvailableVariables);
-  const isValidVariable = useStore(state => state.isValidVariable);
 
-  // Get available variables (with cycle detection)
-  const availableVariables = getAvailableVariables(currentNodeId);
+const deserialize = (text) => {
+  if (!text) return [{ type: 'paragraph', children: [{ text: '' }] }];
+  
+  const nodes = [];
+  let lastIndex = 0;
+  const regex = /\{\{\s*([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)\s*\}\}/g;
+  let match;
 
-  // Group variables by node
-  const nodeGroups = availableVariables.reduce((acc, v) => {
-    if (!acc[v.nodeId]) {
-      acc[v.nodeId] = {
-        nodeId: v.nodeId,
-        nodeName: v.nodeName,
-        nodeLabel: v.nodeLabel,
-        nodeIcon: v.nodeIcon,
-        outputFields: []
-      };
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push({ text: text.slice(lastIndex, match.index) });
     }
-    acc[v.nodeId].outputFields.push({
-      label: v.outputField,
-      type: v.outputType,
-      desc: v.outputDesc
+    nodes.push({
+      type: VARIABLE_NODE_TYPE,
+      nodeId: match[1],
+      outputField: match[2],
+      children: [{ text: '' }]
     });
-    return acc;
-  }, {});
+    lastIndex = match.index + match[0].length;
+  }
 
-  const nodes = Object.values(nodeGroups);
+  if (lastIndex < text.length) {
+    nodes.push({ text: text.slice(lastIndex) });
+  } else if (nodes.length === 0) {
+    nodes.push({ text: '' });
+  }
 
-  // Helper to escape HTML
-  const escapeHtml = (text) => {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
+  return [{ type: 'paragraph', children: nodes }];
+};
+
+// --- Plugin: Logic ---
+const withVariables = (editor) => {
+  const { isVoid, isInline } = editor;
+  editor.isInline = (element) => element.type === VARIABLE_NODE_TYPE ? true : isInline(element);
+  editor.isVoid = (element) => element.type === VARIABLE_NODE_TYPE ? true : isVoid(element);
+  return editor;
+};
+
+// --- Component: Variable Chip ---
+const VariableElement = ({ attributes, children, element }) => {
+  const selected = useSelected();
+  const focused = useFocused();
+  const editor = useSlateStatic();
+
+  // Subscribe to nodes to trigger re-render when any node changes
+  // This ensures validation updates when source node output fields change
+  const nodes = useStore(state => state.nodes);
+  const isValidVariable = useStore(state => state.isValidVariable);
+  const isValid = isValidVariable(element.nodeId, element.outputField);
+
+  const handleDelete = (e) => {
+    e.preventDefault();
+    const path = ReactEditor.findPath(editor, element);
+    Transforms.removeNodes(editor, { at: path });
   };
-
-  // Helper to restore cursor
-  const restoreCursor = (offset) => {
-    if (!editorRef.current) return;
-
-    try {
-      const selection = window.getSelection();
-      const range = document.createRange();
-
-      let currentOffset = 0;
-      const walker = document.createTreeWalker(
-        editorRef.current,
-        NodeFilter.SHOW_TEXT,
-        null,
-        false
-      );
-
-      let node;
-      while ((node = walker.nextNode())) {
-        const nodeLength = node.textContent.length;
-        if (currentOffset + nodeLength >= offset) {
-          range.setStart(node, offset - currentOffset);
-          range.collapse(true);
-          selection.removeAllRanges();
-          selection.addRange(range);
-          return;
-        }
-        currentOffset += nodeLength;
-      }
-
-      // Fallback: place at end
-      if (editorRef.current.lastChild) {
-        range.selectNodeContents(editorRef.current);
-        range.collapse(false);
-        selection.removeAllRanges();
-        selection.addRange(range);
-      }
-    } catch (e) {
-      // Silently fail
-    }
-  };
-
-  // Update the visual display of the contentEditable with styled HTML
-  const updateDisplay = useCallback((text) => {
-    if (!editorRef.current) return;
-
-    // Save cursor position
-    const selection = window.getSelection();
-    let cursorOffset = 0;
-    if (selection.rangeCount > 0) {
-      const range = selection.getRangeAt(0);
-      const preCaretRange = range.cloneRange();
-      preCaretRange.selectNodeContents(editorRef.current);
-      preCaretRange.setEnd(range.endContainer, range.endOffset);
-      cursorOffset = preCaretRange.toString().length;
-    }
-
-    // Build HTML with styled spans for variables (no React components)
-    let html = '';
-    let lastIndex = 0;
-    const variableRegex = /\{\{\s*([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)\s*\}\}/g;
-    let match;
-
-    while ((match = variableRegex.exec(text)) !== null) {
-      // Add text before variable
-      if (match.index > lastIndex) {
-        html += escapeHtml(text.slice(lastIndex, match.index));
-      }
-
-      // Add variable as styled span
-      const nodeId = match[1];
-      const outputField = match[2];
-      const isValid = isValidVariable(nodeId, outputField);
-      const colorClass = isValid ? 'bg-blue-100 text-blue-800 border-blue-300' : 'bg-red-100 text-red-800 border-red-300';
-
-      html += `<span class="variable-chip ${colorClass}" contenteditable="false" style="display: inline-flex; align-items: center; gap: 0.125rem; padding: 0.125rem 0.375rem; margin: 0 0.125rem; border-radius: 0.25rem; font-size: 0.75rem; font-family: monospace; border: 1px solid;">${escapeHtml(match[0])}</span>`;
-
-      lastIndex = match.index + match[0].length;
-    }
-
-    // Add remaining text
-    if (lastIndex < text.length) {
-      html += escapeHtml(text.slice(lastIndex));
-    }
-
-    editorRef.current.innerHTML = html || '';
-
-    // Restore cursor position
-    restoreCursor(cursorOffset);
-  }, [isValidVariable]);
-
-  // Initialize contentEditable with initial value (only once)
-  useEffect(() => {
-    if (!isInitializedRef.current && editorRef.current && value) {
-      updateDisplay(value);
-      isInitializedRef.current = true;
-    }
-  }, [value, updateDisplay]);
-
-  // Helper: Compare two arrays of variables for equality
-  const areVariablesEqual = useCallback((vars1, vars2) => {
-    if (vars1.length !== vars2.length) return false;
-
-    const set1 = new Set(vars1.map(v => `${v.nodeId}:${v.outputField}`));
-    const set2 = new Set(vars2.map(v => `${v.nodeId}:${v.outputField}`));
-
-    if (set1.size !== set2.size) return false;
-
-    for (const item of set1) {
-      if (!set2.has(item)) return false;
-    }
-
-    return true;
-  }, []);
-
-  // Debounced onChange - reads from DOM and calls parent onChange
-  const triggerOnChange = useCallback(() => {
-    if (!editorRef.current) return;
-
-    const text = getTextContent(editorRef.current);
-    const currentVariables = extractVariables(text);
-    const variablesChanged = !areVariablesEqual(prevVariablesRef.current, currentVariables);
-
-    if (variablesChanged) {
-      // Variables changed - sync immediately
-      onChange(text);
-      prevVariablesRef.current = currentVariables;
-    } else {
-      // Regular text - debounce
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
-
-      debounceTimerRef.current = setTimeout(() => {
-        onChange(text);
-      }, 500);
-    }
-  }, [onChange, areVariablesEqual]);
-
-  // Extract text content from contentEditable (plain text only)
-  const getTextContent = useCallback((element) => {
-    if (!element) return '';
-    // Simply get text content - works for both plain text and styled spans
-    return element.textContent || '';
-  }, []);
-
-  // Handle input - just trigger onChange, DON'T update display (browser handles typing)
-  const handleInput = useCallback(() => {
-    if (!editorRef.current) return;
-
-    // Trigger onChange (debounced)
-    triggerOnChange();
-
-    // Check for {{ trigger for autocomplete
-    const selection = window.getSelection();
-    if (selection.rangeCount > 0) {
-      const range = selection.getRangeAt(0);
-      const preCaretRange = range.cloneRange();
-      preCaretRange.selectNodeContents(editorRef.current);
-      preCaretRange.setEnd(range.endContainer, range.endOffset);
-      const textBeforeCursor = preCaretRange.toString();
-      const lastTwoChars = textBeforeCursor.slice(-2);
-
-      if (lastTwoChars === '{{' && nodes.length > 0) {
-        // Save cursor position when {{ is typed
-        cursorPositionRef.current = textBeforeCursor.length;
-        setIsDropdownOpen(true);
-        setDropdownStep(1);
-        setSelectedNodeForVariable(null);
-      } else if (isDropdownOpen) {
-        const hasOpenBrace = textBeforeCursor.includes('{{');
-        if (!hasOpenBrace) {
-          setIsDropdownOpen(false);
-          setDropdownStep(1);
-          setSelectedNodeForVariable(null);
-        }
-      }
-    }
-  }, [triggerOnChange, nodes.length, isDropdownOpen]);
-
-  // Handle blur - update display to show chips (delayed to allow dropdown clicks)
-  const handleBlur = useCallback(() => {
-    // Delay to allow dropdown clicks to register first
-    setTimeout(() => {
-      if (!editorRef.current || isDropdownOpen) return;
-
-      const text = getTextContent(editorRef.current);
-      updateDisplay(text);
-    }, 200);
-  }, [getTextContent, updateDisplay, isDropdownOpen]);
-
-  // Handle focus - remove chips, show plain text for editing
-  const handleFocus = useCallback(() => {
-    if (!editorRef.current) return;
-
-    const text = getTextContent(editorRef.current);
-    editorRef.current.textContent = text; // Plain text only
-  }, [getTextContent]);
-
-  // Handle output field selection (step 2)
-  const handleOutputFieldSelect = useCallback((outputField) => {
-    if (!editorRef.current) return;
-
-    const text = getTextContent(editorRef.current);
-    const cursorPos = cursorPositionRef.current;
-
-    // Find the {{ before saved cursor position
-    const textBeforeCursor = text.slice(0, cursorPos);
-    const lastBraceIndex = textBeforeCursor.lastIndexOf('{{');
-
-    if (lastBraceIndex !== -1) {
-      const variableText = `{{ ${selectedNodeForVariable.nodeId}.${outputField.label} }}`;
-      const newText = text.slice(0, lastBraceIndex) + variableText + text.slice(cursorPos);
-      const newCursorPos = lastBraceIndex + variableText.length;
-
-      // Set as plain text first so user can continue typing
-      editorRef.current.textContent = newText;
-
-      // Trigger onChange
-      triggerOnChange();
-
-      setIsDropdownOpen(false);
-      setDropdownStep(1);
-      setSelectedNodeForVariable(null);
-
-      // Focus editor and place cursor after variable
-      setTimeout(() => {
-        editorRef.current?.focus();
-
-        const selection = window.getSelection();
-        const range = document.createRange();
-
-        if (editorRef.current.firstChild) {
-          const offset = Math.min(newCursorPos, editorRef.current.firstChild.textContent.length);
-          range.setStart(editorRef.current.firstChild, offset);
-          range.collapse(true);
-          selection.removeAllRanges();
-          selection.addRange(range);
-        }
-      }, 0);
-    }
-  }, [getTextContent, selectedNodeForVariable, triggerOnChange]);
-
-  // Handle node selection (step 1)
-  const handleNodeSelect = useCallback((node) => {
-    setSelectedNodeForVariable(node);
-    setDropdownStep(2);
-  }, []);
-
-  // Handle keyboard shortcuts
-  const handleKeyDown = useCallback((e) => {
-    if (e.key === 'Escape' && isDropdownOpen) {
-      e.preventDefault();
-      setIsDropdownOpen(false);
-      setDropdownStep(1);
-      return;
-    }
-  }, [isDropdownOpen]);
-
-  // Close dropdown on outside click
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(event.target) &&
-        editorRef.current &&
-        !editorRef.current.contains(event.target)
-      ) {
-        setIsDropdownOpen(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  // Calculate min and max height based on rows
-  const lineHeight = 1.5; // em units
-  const fontSize = 0.875; // text-sm is 0.875rem (14px)
-  const padding = 0.5 * 2; // py-2 is 0.5rem top and bottom
-  const minHeight = minRows * lineHeight * fontSize + padding;
-  const maxHeight = maxRows * lineHeight * fontSize + padding;
 
   return (
-    <div className="relative nodrag">
-      {/* ContentEditable field */}
-      <div
-        ref={editorRef}
-        contentEditable
-        onInput={handleInput}
-        onFocus={handleFocus}
-        onBlur={handleBlur}
-        onKeyDown={handleKeyDown}
-        className="nodrag nopan w-full overflow-y-auto px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm font-mono"
-        style={{
-          whiteSpace: 'pre-wrap',
-          wordBreak: 'break-word',
-          minHeight: `${minHeight}rem`,
-          maxHeight: `${maxHeight}rem`,
-          lineHeight: lineHeight
-        }}
-        suppressContentEditableWarning
-        data-placeholder="Type {{ to insert variables..."
-      />
-
-      {/* Add placeholder styling */}
-      <style jsx>{`
-        [contenteditable][data-placeholder]:empty:before {
-          content: attr(data-placeholder);
-          color: #9ca3af;
-          pointer-events: none;
+    <span
+      {...attributes}
+      contentEditable={false}
+      className={`
+        inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 my-0.5
+        rounded text-xs font-mono align-middle
+        transition-colors cursor-default select-none
+        border
+        ${selected && focused ? 'ring-2 ring-offset-1 ring-blue-400' : ''}
+        ${isValid 
+          ? 'bg-blue-100 text-blue-800 border-blue-300' 
+          : 'bg-red-100 text-red-800 border-red-300'
         }
-      `}</style>
+      `}
+    >
+      <span>{element.nodeId}.{element.outputField}</span>
+      <button 
+        onMouseDown={handleDelete}
+        className="rounded-full p-0.5 hover:bg-black/10 transition-colors"
+      >
+        <X size={10} />
+      </button>
+      {children}
+    </span>
+  );
+};
 
-      {/* Autocomplete Dropdown */}
-      {isDropdownOpen && (
-        <div
-          ref={dropdownRef}
-          className="absolute z-50 mt-1 w-64 bg-white border border-gray-300 rounded-md shadow-lg max-h-60 overflow-y-auto"
-        >
-          {dropdownStep === 1 ? (
-            // Step 1: Select Node
-            <div className="py-1">
-              <div className="px-3 py-2 text-xs font-semibold text-gray-500 uppercase">
-                Select Node
-              </div>
-              {nodes.length === 0 ? (
-                <div className="px-3 py-2 text-sm text-gray-500">
-                  No available variables
+
+
+// --- MAIN COMPONENT ---
+const TextField = ({ value = '', onChange, onBlur, currentNodeId }) => {
+  // Create editor - we'll recreate it when external value changes
+  const [editorKey, setEditorKey] = useState(0);
+  const editor = useMemo(
+    () => withVariables(withHistory(withReact(createEditor()))),
+    [editorKey] // Recreate editor when key changes
+  );
+  const getAvailableVariables = useStore(state => state.getAvailableVariables);
+  // Subscribe to nodes to trigger re-render when any node changes
+  // This ensures availableVariables updates when source node output fields change
+  const nodes = useStore(state => state.nodes);
+
+  // State
+  const [targetRange, setTargetRange] = useState(null);
+  const [search, setSearch] = useState('');
+  const [step, setStep] = useState(1); // 1 = Select Node, 2 = Select Field
+  const [selectedNodeId, setSelectedNodeId] = useState(null);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+
+  // Ref to track if change is internal (user typing) vs external (store update)
+  const isInternalChange = useRef(false);
+  // Track the last value we sent to parent to detect external changes
+  const lastSentValue = useRef(value);
+  
+  // Data Preparation - recalculate when nodes change (e.g., source node output fields update)
+  const availableVariables = useMemo(() => getAvailableVariables(currentNodeId), [getAvailableVariables, currentNodeId, nodes]);
+  
+  // Group variables by Node for Step 1
+  const nodesMap = useMemo(() => {
+    const map = new Map();
+    availableVariables.forEach(v => {
+      if (!map.has(v.nodeId)) {
+        map.set(v.nodeId, {
+          id: v.nodeId,
+          name: v.nodeName,
+          label: v.nodeLabel,
+          icon: v.nodeIcon, // Lucide Icon Component
+          fields: []
+        });
+      }
+      map.get(v.nodeId).fields.push({
+        label: v.outputField,
+        type: v.outputType,
+        desc: v.outputDesc
+      });
+    });
+    return Array.from(map.values());
+  }, [availableVariables]);
+
+  // Compute initial value for this editor instance
+  const initialValue = useMemo(() => deserialize(value), [editorKey, value]);
+
+  // Sync external value changes to editor (e.g., when variable added from warning)
+  useEffect(() => {
+    // Skip if this was an internal change (user typing)
+    if (isInternalChange.current) {
+      isInternalChange.current = false;
+      lastSentValue.current = value;
+      return;
+    }
+
+    // Check if value changed externally (not from our own onChange)
+    if (value !== lastSentValue.current) {
+      // External change detected - reset editor by changing key
+      // This forces Slate to reinitialize with fresh state
+      lastSentValue.current = value;
+      setEditorKey(k => k + 1);
+      setTargetRange(null); // Close any open dropdown
+    }
+  }, [value]);
+
+  // Filter Options logic
+  const filteredOptions = useMemo(() => {
+    if (step === 1) {
+      // Filter Nodes
+      const query = search.toLowerCase();
+      return nodesMap.filter(node => 
+        node.id.toLowerCase().includes(query) || 
+        node.label.toLowerCase().includes(query)
+      );
+    } else {
+      // Filter Fields for selected Node
+      const node = nodesMap.find(n => n.id === selectedNodeId);
+      if (!node) return [];
+      const query = search.toLowerCase();
+      return node.fields.filter(f => f.label.toLowerCase().includes(query));
+    }
+  }, [step, search, nodesMap, selectedNodeId]);
+
+  // Reset index when options change
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [filteredOptions.length, step]);
+
+
+  // --- Logic: Detect Context (Step 1 vs Step 2) ---
+  const handleOnChange = (newValue) => {
+    const serialized = serialize(newValue);
+    isInternalChange.current = true; // Mark as internal change
+    lastSentValue.current = serialized; // Track what we're sending
+    onChange(serialized);
+    
+    const { selection } = editor;
+    if (selection && Range.isCollapsed(selection)) {
+      const [start] = Range.edges(selection);
+      const path = start.path;
+      const offset = start.offset;
+      const text = Editor.string(editor, path);
+      const textBefore = text.slice(0, offset);
+
+      // Regex 1: Detect Step 2 (e.g., "{{ input_0.")
+      // Matches "{{ " followed by chars, then a dot, then optional chars
+      const step2Match = textBefore.match(/\{\{\s*([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]*)$/);
+
+      if (step2Match) {
+        const nodeId = step2Match[1];
+        const currentSearch = step2Match[2] || '';
+        
+        // Check if this node actually exists in our available nodes
+        const nodeExists = nodesMap.find(n => n.id === nodeId);
+        
+        if (nodeExists) {
+            setTargetRange({
+                anchor: { path, offset: offset - step2Match[0].length },
+                focus: { path, offset }
+            });
+            setStep(2);
+            setSelectedNodeId(nodeId);
+            setSearch(currentSearch);
+            return;
+        }
+      }
+
+      // Regex 2: Detect Step 1 (e.g., "{{ inp")
+      // Matches "{{ " followed by optional chars (no dot yet)
+      const step1Match = textBefore.match(/\{\{\s*([a-zA-Z0-9_]*)$/);
+
+      if (step1Match) {
+        const currentSearch = step1Match[1];
+        setTargetRange({
+            anchor: { path, offset: offset - step1Match[0].length },
+            focus: { path, offset }
+        });
+        setStep(1);
+        setSelectedNodeId(null);
+        setSearch(currentSearch);
+        return;
+      }
+    }
+    
+    setTargetRange(null);
+  };
+
+  // --- Actions ---
+
+  const handleSelect = (option) => {
+    if (!targetRange) return;
+
+    if (step === 1) {
+      // Step 1: User selected a Node -> Insert "nodeId." and stay in text mode
+      const nodeId = option.id;
+      
+      // We replace the current search text (e.g. "{{ inp") with "{{ input_0."
+      Transforms.select(editor, targetRange);
+      
+      // Careful: we want to keep the opening {{, just update the inside
+      // But simplifying: delete range, insert complete start string
+      Transforms.delete(editor);
+      Transforms.insertText(editor, `{{ ${nodeId}.`);
+      
+      // The handleOnChange will immediately fire, detect the dot, and switch to Step 2
+    } 
+    else {
+      // Step 2: User selected a Field -> Convert to Chip
+      Transforms.select(editor, targetRange);
+      Transforms.delete(editor); // Delete "{{ nodeId.field" (partial)
+      
+      const variableNode = {
+        type: VARIABLE_NODE_TYPE,
+        nodeId: selectedNodeId,
+        outputField: option.label,
+        children: [{ text: '' }],
+      };
+      
+      Transforms.insertNodes(editor, variableNode);
+      Transforms.move(editor);
+      setTargetRange(null); // Close dropdown
+    }
+  };
+
+  const handleKeyDown = (event) => {
+    if (!targetRange) return;
+
+    if (filteredOptions.length === 0 && event.key !== 'Escape') {
+        // Allow typing if no options, unless escape
+        return;
+    }
+
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        setSelectedIndex((prev) => (prev + 1) % filteredOptions.length);
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        setSelectedIndex((prev) => (prev - 1 + filteredOptions.length) % filteredOptions.length);
+        break;
+      case 'Tab':
+      case 'Enter':
+        event.preventDefault();
+        if (filteredOptions.length > 0) {
+            handleSelect(filteredOptions[selectedIndex]);
+        }
+        break;
+      case 'Escape':
+        event.preventDefault();
+        setTargetRange(null);
+        break;
+    }
+  };
+
+  // Handle blur - flush changes immediately to trigger edge sync
+  const handleBlur = useCallback(() => {
+    if (onBlur) {
+      onBlur(serialize(editor.children));
+    }
+  }, [editor, onBlur]);
+
+  const renderElement = useCallback((props) => {
+    switch (props.element.type) {
+      case VARIABLE_NODE_TYPE:
+        return <VariableElement {...props} />;
+      default:
+        return <p {...props.attributes} className="mb-0 leading-normal">{props.children}</p>;
+    }
+  }, []);
+
+  return (
+    <div 
+      className="nodrag nopan relative w-full border border-gray-300 rounded-md bg-white text-sm font-mono p-2 focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-transparent transition-all cursor-text"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <Slate key={editorKey} editor={editor} initialValue={initialValue} onChange={handleOnChange}>
+        <Editable
+            renderElement={renderElement}
+            onKeyDown={handleKeyDown}
+            onBlur={handleBlur}
+            placeholder="Type {{ to add variable..."
+            className="outline-none min-h-[60px]"
+            spellCheck={false}
+        />
+        
+        {targetRange && filteredOptions.length > 0 && (
+            <div className="absolute z-50 left-0 -bottom-2 translate-y-full w-64 bg-white rounded-lg shadow-xl border border-gray-200 overflow-hidden max-h-56 overflow-y-auto flex flex-col">
+                
+                {/* Header indicating context */}
+                <div className="bg-gray-50 px-3 py-1.5 text-xs font-semibold text-gray-500 border-b border-gray-100 flex items-center gap-1">
+                    {step === 1 ? 'Select Node' : (
+                        <>
+                            <span>{selectedNodeId}</span>
+                            <ChevronRight size={12} />
+                            <span>Select Field</span>
+                        </>
+                    )}
                 </div>
-              ) : (
-                nodes.map((node) => (
-                  <button
-                    key={node.nodeId}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => handleNodeSelect(node)}
-                    className="w-full px-3 py-2 text-left hover:bg-blue-50 flex items-center gap-2"
-                  >
-                    {node.nodeIcon && <node.nodeIcon size={16} className="text-gray-600" />}
-                    <div>
-                      <div className="text-sm font-medium">{node.nodeName}</div>
-                      <div className="text-xs text-gray-500">{node.nodeLabel}</div>
+
+                {/* Options List */}
+                {filteredOptions.map((option, index) => (
+                    <div
+                        key={step === 1 ? option.id : option.label}
+                        onMouseDown={(e) => {
+                            e.preventDefault(); // Prevent focus loss
+                            handleSelect(option);
+                        }}
+                        className={`
+                            px-3 py-2 cursor-pointer flex items-center gap-3 transition-colors
+                            ${index === selectedIndex ? 'bg-blue-50' : 'hover:bg-gray-50'}
+                        `}
+                    >
+                         {/* Render Logic for Step 1 (Node) vs Step 2 (Field) */}
+                         {step === 1 ? (
+                             <>
+                                <div className={`w-6 h-6 rounded flex items-center justify-center ${index === selectedIndex ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-500'}`}>
+                                    {option.icon ? <option.icon size={14} /> : <Box size={14} />}
+                                </div>
+                                <div className="flex flex-col">
+                                    <span className="font-medium text-xs text-gray-900">{option.id}</span>
+                                    <span className="text-[10px] text-gray-500">{option.label}</span>
+                                </div>
+                                <ChevronRight size={14} className="ml-auto text-gray-400" />
+                             </>
+                         ) : (
+                             <>
+                                <div className="flex flex-col">
+                                    <div className="flex items-center gap-2">
+                                        <span className="font-medium text-xs text-gray-900">{option.label}</span>
+                                        <span className="px-1 py-0.5 rounded bg-gray-100 text-[9px] text-gray-500 uppercase">{option.type}</span>
+                                    </div>
+                                    <span className="text-[10px] text-gray-500">{option.desc}</span>
+                                </div>
+                             </>
+                         )}
                     </div>
-                  </button>
-                ))
-              )}
+                ))}
             </div>
-          ) : (
-            // Step 2: Select Output Field
-            <div className="py-1">
-              <div className="px-3 py-2 text-xs font-semibold text-gray-500 uppercase flex items-center justify-between">
-                <span>Select Output Field</span>
-                <button
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    setDropdownStep(1);
-                    setSelectedNodeForVariable(null);
-                  }}
-                  className="text-blue-600 hover:text-blue-800 text-xs"
-                >
-                  Back
-                </button>
-              </div>
-              <div className="px-3 py-1 text-xs text-gray-600 bg-gray-50">
-                {selectedNodeForVariable?.nodeName}
-              </div>
-              {selectedNodeForVariable?.outputFields.map((field) => (
-                <button
-                  key={field.label}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => handleOutputFieldSelect(field)}
-                  className="w-full px-3 py-2 text-left hover:bg-blue-50"
-                >
-                  <div className="text-sm font-medium">{field.label}</div>
-                  <div className="text-xs text-gray-500">{field.desc}</div>
-                  <div className="text-xs text-gray-400 mt-0.5">type: {field.type}</div>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </Slate>
     </div>
   );
 };

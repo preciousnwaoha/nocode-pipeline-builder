@@ -3,7 +3,12 @@ import React, { useCallback, useRef, useState } from "react";
 import { Handle, Position } from "reactflow";
 import { useStore } from "../../store";
 import { FieldRenderer } from "./FieldRenderer";
-import { CircleXIcon, InfoIcon } from "lucide-react";
+import {
+  CircleXIcon,
+  InfoIcon,
+  PanelRightCloseIcon,
+  PanelRightOpenIcon,
+} from "lucide-react";
 
 /**
  * Base node component that renders nodes based on configuration
@@ -17,8 +22,18 @@ export const BaseNode = ({ id, data, config }) => {
   const updateNodeField = useStore((state) => state.updateNodeField);
   const renameNode = useStore((state) => state.renameNode);
   const getNodeOutputFields = useStore((state) => state.getNodeOutputFields);
+  const extractNodeVariables = useStore((state) => state.extractNodeVariables);
+  const isValidVariable = useStore((state) => state.isValidVariable);
   const edges = useStore((state) => state.edges);
   const nodes = useStore((state) => state.nodes);
+
+  const [outputsShown, setOutputsShown] = useState(true);
+
+  // Check for invalid variable references in this node
+  const usedVariables = extractNodeVariables(id);
+  const invalidVariables = usedVariables.filter(
+    (v) => !isValidVariable(v.nodeId, v.outputField)
+  );
 
   const [isEditingName, setIsEditingName] = useState(false);
   const [tempName, setTempName] = useState(data.name || id);
@@ -165,7 +180,7 @@ export const BaseNode = ({ id, data, config }) => {
 
   return (
     <div
-      className="bg-white border-2 border-gray-300 rounded-lg shadow-lg hover:shadow-xl transition-all p-2"
+      className="relative bg-white border-2 border-gray-300 rounded-lg shadow-lg hover:shadow-xl transition-all p-1 "
       style={{
         minWidth: nodeWidth,
         width: nodeWidth,
@@ -183,7 +198,7 @@ export const BaseNode = ({ id, data, config }) => {
             {IconComponent && (
               <IconComponent
                 size={16}
-                className="text-blue-600 flex-shrink-0"
+                className="text-primary-600 flex-shrink-0"
               />
             )}
             <h3 className="text-sm font-medium text-gray-800">
@@ -192,9 +207,13 @@ export const BaseNode = ({ id, data, config }) => {
           </div>
 
           {/* Icons */}
-          <div className="flex items-center gap-2">
+          <div className="nodrag nopan flex items-center gap-2 cursor-pointer">
             {/* Remove node */}
-            <CircleXIcon size={16} className="text-slate-600 flex-shrink-0" />
+            <CircleXIcon
+              size={16}
+              className="text-slate-600 hover:text-slate-700 flex-shrink-0"
+              // onClick={}
+            />
           </div>
         </div>
 
@@ -234,6 +253,25 @@ export const BaseNode = ({ id, data, config }) => {
           </div>
         )}
       </div>
+
+      {/* Invalid Variables Error UI */}
+      {invalidVariables.length > 0 && (
+        <div className="mb-3 p-2 bg-red-50 border-l-4 border-red-500 rounded">
+          <p className="text-xs text-red-800 font-medium mb-1">
+            Invalid variable references:
+          </p>
+          <div className="flex flex-wrap gap-1">
+            {invalidVariables.map((v) => (
+              <span
+                key={`${v.nodeId}.${v.outputField}`}
+                className="px-2 py-1 text-xs bg-red-100 text-red-700 rounded border border-red-300 font-mono"
+              >
+                {v.nodeId}.{v.outputField}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Pending Edge Warning UI */}
       {pendingSourceNodes.length > 0 && (
@@ -301,6 +339,35 @@ export const BaseNode = ({ id, data, config }) => {
 
       {/* Render source handles (dynamic based on output fields) */}
       {renderSourceHandles()}
+
+      {/* Output fields */}
+      {!outputsShown && (
+        <div
+          className="nodrag nopan border border-blue-200 bg-blue-100 rounded-r-md p-1 absolute left-full top-1 cursor-pointer "
+          onClick={() => setOutputsShown(true)}
+        >
+          <PanelRightOpenIcon size={16} className="text-primary-700" />
+        </div>
+      )}
+      {outputsShown && (
+        <div className=" border border-blue-200 bg-white rounded-r-md absolute left-full top-0  h-full w-36 overflow-hidden">
+          <div className="flex items-center gap-1 border-b border-primary-400 bg-slate-300 p-1">
+            <div
+              className="nodrag nopan cursor-pointer"
+              onClick={() => setOutputsShown(false)}
+            >
+              <PanelRightCloseIcon
+                size={16}
+                className="text-primary-700 hover:text-primary-600"
+              />
+            </div>
+
+            <h4>Output fields</h4>
+          </div>
+
+          {/* Show available output fields */}
+        </div>
+      )}
     </div>
   );
 };
