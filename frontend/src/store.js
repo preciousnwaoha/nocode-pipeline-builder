@@ -1,5 +1,3 @@
-// src/store.js
-
 import { create } from "zustand";
 import { applyNodeChanges, applyEdgeChanges, MarkerType } from "reactflow";
 import { extractVariables } from "./utils/variableExtractor";
@@ -26,19 +24,11 @@ export const useStore = create((set, get) => ({
   nodes: [],
   edges: [],
 
-  // used for id creation
-  nodeCounters: {
-    input: 0,
-    output: 0,
-    text: 0,
-    llm: 0,
-    webSearch: 0,
-    api: 0,
-    time: 0,
-    wait: 0,
-    file: 0,
-    youtubeTranscript: 0,
-  },
+  // Node counters for ID generation - dynamically created from nodeConfigs
+  nodeCounters: Object.keys(nodeConfigs).reduce((acc, key) => {
+    acc[key] = 0;
+    return acc;
+  }, {}),
 
   // Get unique node ID in format: type_index (e.g., input_0, llm_2)
   getNodeID: (type) => {
@@ -109,30 +99,31 @@ export const useStore = create((set, get) => ({
     }
   },
 
-  // Get dynamic output fields for a node (handles Input node's conditional outputs)
+  // Get dynamic output fields for a node (filters by `for` property if present)
   getNodeOutputFields: (nodeId) => {
     const { nodes } = get();
     const node = nodes.find((n) => n.id === nodeId);
     if (!node) return [];
 
     const config = nodeConfigs[node.data.nodeType];
-    if (!config) return [];
+    if (!config || !config.outputFields) return [];
 
-    // Special case: Input node has dynamic output fields based on inputType
-    if (node.data.nodeType === "input") {
-      const inputType = node.data.inputType || "Text Field";
-      if (inputType === "Text Field") {
-        return [{ label: "text", type: "text", desc: "Input text content" }];
-      } else if (inputType === "File") {
-        return [
-          { label: "file", type: "file", desc: "Uploaded file" },
-          { label: "parsed_text", type: "text", desc: "Parsed file content" },
-          { label: "file_name", type: "text", desc: "File name" },
-        ];
-      }
-    }
+    // Filter output fields based on `for` property
+    // If outputField has `for`, check if it matches the controlling dropdown's value
+    return config.outputFields.filter((field) => {
+      if (!field.for) return true; // No condition, always include
 
-    return config.outputFields || [];
+      // Find the dropdown field that controls this output
+      const controllingField = config.fields?.find(
+        (f) => f.type === 'dropdown' && f.options?.includes(field.for)
+      );
+
+      if (!controllingField) return true; // No controlling field found, include
+
+      // Check if current value matches the `for` condition
+      const currentValue = node.data[controllingField.name] ?? controllingField.defaultValue;
+      return currentValue === field.for;
+    });
   },
 
   // Validate if a variable reference is valid (node exists and has that output field)

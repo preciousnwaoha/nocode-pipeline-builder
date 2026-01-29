@@ -1,5 +1,5 @@
 /**
- * TextField Component - Smart Text Input with Variable Support
+ * My TextField Component - Text Input with Variable Support
  *
  * Uses Slate.js for rich text editing with embedded variable chips.
  * Features:
@@ -77,7 +77,7 @@ const VariableElement = ({ attributes, children, element }) => {
   const focused = useFocused();
   const editor = useSlateStatic();
 
-  // Subscribe to nodes to trigger re-render when any node changes
+  // Pls, I am subscribing to nodes to trigger re-render when any node changes
   // This ensures validation updates when source node output fields change
   const nodes = useStore(state => state.nodes);
   const isValidVariable = useStore(state => state.isValidVariable);
@@ -138,6 +138,7 @@ const TextField = ({ value = '', onChange, onBlur, currentNodeId, minRows = 2, m
   const [step, setStep] = useState(1); // 1 = Select Node, 2 = Select Field
   const [selectedNodeId, setSelectedNodeId] = useState(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const optionRefs = useRef([]);
 
   // Ref to track if change is internal (user typing) vs external (store update)
   const isInternalChange = useRef(false);
@@ -181,7 +182,7 @@ const TextField = ({ value = '', onChange, onBlur, currentNodeId, minRows = 2, m
       return;
     }
 
-    // Check if value changed externally (not from our own onChange)
+    // Check if value changed externally (not from my own onChange)
     if (value !== lastSentValue.current) {
       // External change detected - reset editor by changing key
       // This forces Slate to reinitialize with fresh state
@@ -209,10 +210,21 @@ const TextField = ({ value = '', onChange, onBlur, currentNodeId, minRows = 2, m
     }
   }, [step, search, nodesMap, selectedNodeId]);
 
-  // Reset index when options change
+  // Reset index and refs when options change
   useEffect(() => {
+    optionRefs.current = [];
     setSelectedIndex(0);
   }, [filteredOptions.length, step]);
+
+  // Scroll selected item into view when navigating with arrow keys
+  useEffect(() => {
+    if (targetRange && optionRefs.current[selectedIndex]) {
+      optionRefs.current[selectedIndex].scrollIntoView({
+        block: 'nearest',
+        behavior: 'smooth'
+      });
+    }
+  }, [selectedIndex, targetRange]);
 
 
   // --- Logic: Detect Context (Step 1 vs Step 2) ---
@@ -282,15 +294,15 @@ const TextField = ({ value = '', onChange, onBlur, currentNodeId, minRows = 2, m
       // Step 1: User selected a Node -> Insert "nodeId." and stay in text mode
       const nodeId = option.id;
       
-      // We replace the current search text (e.g. "{{ inp") with "{{ input_0."
+      // Replace the current search text (e.g. "{{ inp") with "{{ input_0."
       Transforms.select(editor, targetRange);
       
-      // Careful: we want to keep the opening {{, just update the inside
+      // I want to keep the opening {{, just update the inside
       // But simplifying: delete range, insert complete start string
       Transforms.delete(editor);
       Transforms.insertText(editor, `{{ ${nodeId}.`);
       
-      // The handleOnChange will immediately fire, detect the dot, and switch to Step 2
+      // handleOnChange will immediately fire, detect the dot, and switch to Step 2
     } 
     else {
       // Step 2: User selected a Field -> Convert to Chip
@@ -394,6 +406,7 @@ const TextField = ({ value = '', onChange, onBlur, currentNodeId, minRows = 2, m
                 {filteredOptions.map((option, index) => (
                     <div
                         key={step === 1 ? option.id : option.label}
+                        ref={(el) => (optionRefs.current[index] = el)}
                         onMouseDown={(e) => {
                             e.preventDefault(); // Prevent focus loss
                             handleSelect(option);

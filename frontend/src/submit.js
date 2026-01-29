@@ -1,4 +1,4 @@
-// src/submit.js
+// Submit workflow pipeline to backend
 
 import { useState } from 'react';
 import { useStore } from './store';
