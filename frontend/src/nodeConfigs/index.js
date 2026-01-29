@@ -3,7 +3,6 @@ import { inputNodeConfig } from './inputNode.config';
 import { outputNodeConfig } from './outputNode.config';
 import { llmNodeConfig } from './llmNode.config';
 import { textNodeConfig } from './textNode.config';
-import { fileNodeConfig } from './fileNode.config';
 import { webSearchNodeConfig } from './webSearchNode.config';
 import { apiNodeConfig } from './apiNode.config';
 import { timeNodeConfig } from './timeNode.config';
@@ -22,7 +21,6 @@ export const nodeConfigs = {
   text: textNodeConfig,
 
   // Additional nodes
-  file: fileNodeConfig,
   webSearch: webSearchNodeConfig,
   api: apiNodeConfig,
   time: timeNodeConfig,

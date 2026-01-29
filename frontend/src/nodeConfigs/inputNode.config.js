@@ -23,13 +23,32 @@ export const inputNodeConfig = {
     }
   ],
 
-  // Output fields are dynamic based on inputType (handled in store.getNodeOutputFields)
+  // Output fields with conditional visibility based on inputType dropdown
   outputFields: [
     {
       label: 'text',
       type: 'text',
       desc: 'Input text content',
-    }
+      for: 'Text Field',
+    },
+    {
+      label: 'file',
+      type: 'file',
+      desc: 'Uploaded file',
+      for: 'File',
+    },
+    {
+      label: 'parsed_text',
+      type: 'text',
+      desc: 'Parsed file content',
+      for: 'File',
+    },
+    {
+      label: 'file_name',
+      type: 'text',
+      desc: 'File name',
+      for: 'File',
+    },
   ],
 
   handles: {

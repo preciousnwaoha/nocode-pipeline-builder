@@ -1,4 +1,4 @@
-// src/toolbar.js
+// Top Toolbar for picking nodes
 
 import { DraggableNode } from "./draggableNode";
 import { nodeConfigs } from "./nodeConfigs";

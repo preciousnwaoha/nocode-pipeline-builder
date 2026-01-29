@@ -45,20 +45,7 @@ export function extractVariables(text) {
   });
 }
 
-/**
- * Validates if a variable reference is correctly formatted
- * @param {string} text - The variable reference (without {{ }})
- * @returns {boolean} - True if valid
- *
- * @example
- * isValidVariableFormat("input_0.text") // true
- * isValidVariableFormat("invalid") // false
- */
-export function isValidVariableFormat(text) {
-  if (!text) return false;
-  const validFormat = /^[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*$/;
-  return validFormat.test(text);
-}
+
 
 /**
  * Removes all variables from a specific source node from the text
