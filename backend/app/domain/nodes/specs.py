@@ -155,7 +155,13 @@ NODE_SPECS: Dict[str, NodeSpec] = {
                 name="model",
                 field_type="enum",
                 required=True,
-                enum_values=("gpt-4", "gpt-3.5-turbo", "claude-3", "claude-2"),
+                # Keep in sync with: frontend llmNode.config.js options
+                #                    openai.py OPENAI_PROVIDER_CONFIG
+                #                    anthropic.py ANTHROPIC_PROVIDER_CONFIG
+                enum_values=(
+                    "gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini",
+                    "claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5",
+                ),
             ),
             NodeFieldSpec(name="temperature", field_type="float", required=False, min_value=0.0, max_value=2.0),
             NodeFieldSpec(name="maxTokens",   field_type="int",   required=False, min_value=1,   max_value=32768),

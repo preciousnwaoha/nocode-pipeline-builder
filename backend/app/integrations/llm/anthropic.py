@@ -11,12 +11,11 @@ from app.integrations.llm.base import (
     ProviderConfig,
 )
 
-# Maps frontend display names → actual Anthropic API model IDs.
-# The frontend shows short names; the API requires versioned IDs.
-_MODEL_ID_MAP: dict[str, str] = {
-    "claude-3": "claude-3-opus-20240229",
-    "claude-2": "claude-2.1",
-}
+# Anthropic's default temperature is 1.0.
+_DEFAULT_TEMP = 1.0
+
+# Anthropic requires an explicit max_tokens; use this when the caller omits it.
+_DEFAULT_MAX_TOKENS = 1024
 
 ANTHROPIC_PROVIDER_CONFIG = ProviderConfig(
     name="anthropic",
@@ -24,19 +23,28 @@ ANTHROPIC_PROVIDER_CONFIG = ProviderConfig(
     api_key_env_var="ANTHROPIC_API_KEY",
     models=[
         ModelConfig(
-            api_id="claude-3-opus-20240229",
-            display_name="claude-3",
+            api_id="claude-opus-4-6",
+            display_name="claude-opus-4-6",
             capabilities=ModelCapabilities(chat=True),
-            default_temperature=1.0,   # Anthropic default is 1.0
+            default_temperature=_DEFAULT_TEMP,
         ),
         ModelConfig(
-            api_id="claude-2.1",
-            display_name="claude-2",
+            api_id="claude-sonnet-4-6",
+            display_name="claude-sonnet-4-6",
             capabilities=ModelCapabilities(chat=True),
-            default_temperature=1.0,
+            default_temperature=_DEFAULT_TEMP,
+        ),
+        ModelConfig(
+            # Haiku 4.5 requires the full versioned API ID.
+            api_id="claude-haiku-4-5-20251001",
+            display_name="claude-haiku-4-5",
+            capabilities=ModelCapabilities(chat=True),
+            default_temperature=_DEFAULT_TEMP,
         ),
     ],
 )
+
+_PROVIDER_TIMEOUT = 60.0  # seconds
 
 
 class AnthropicProvider(BaseLLMProvider):
@@ -52,7 +60,10 @@ class AnthropicProvider(BaseLLMProvider):
             )
         if self._client is None:
             from anthropic import AsyncAnthropic
-            self._client = AsyncAnthropic(api_key=settings.anthropic_api_key)
+            self._client = AsyncAnthropic(
+                api_key=settings.anthropic_api_key,
+                timeout=_PROVIDER_TIMEOUT,
+            )
         return self._client
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
@@ -63,28 +74,31 @@ class AnthropicProvider(BaseLLMProvider):
             None,
         )
         temperature = request.temperature if request.temperature is not None else (
-            model_cfg.default_temperature if model_cfg else 1.0
+            model_cfg.default_temperature if model_cfg else _DEFAULT_TEMP
         )
         max_tokens = request.max_tokens or (
             model_cfg.max_output_tokens if model_cfg else None
-        ) or 1024  # Anthropic requires max_tokens; default to 1024
+        ) or _DEFAULT_MAX_TOKENS  # Anthropic requires max_tokens
 
-        # Anthropic uses the versioned API ID, not the frontend display name
-        api_model_id = _MODEL_ID_MAP.get(request.model, request.model)
-
-        kwargs = {
-            "model": api_model_id,
+        kwargs: dict = {
+            "model": model_cfg.api_id if model_cfg else request.model,
             "max_tokens": max_tokens,
             "temperature": temperature,
             "messages": [{"role": "user", "content": request.prompt}],
         }
-        # Anthropic takes system as a top-level param, not inside messages
+        # Anthropic takes system as a top-level param, not inside messages.
         if request.system:
             kwargs["system"] = request.system
 
-        message = await client.messages.create(**kwargs)
+        try:
+            message = await client.messages.create(**kwargs)
+        except Exception as exc:
+            raise RuntimeError(f"Anthropic request failed: {exc}") from exc
 
-        content = message.content[0].text if message.content else ""
+        if not message.content:
+            raise RuntimeError("Anthropic returned an empty content list.")
+
+        content = message.content[0].text
         return LLMResponse(
             content=content,
             model=message.model,
