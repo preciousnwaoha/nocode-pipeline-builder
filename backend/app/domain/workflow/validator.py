@@ -1,15 +1,103 @@
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from typing import Dict, List, Set
+from typing import Any, Dict, List, Set
 
-from app.domain.nodes.specs import get_node_spec
+from app.domain.nodes.specs import NodeSpec, get_node_spec
 from app.domain.workflow.graph import (
     extract_variables,
     get_node_runtime_type,
     iter_string_values,
 )
 from app.schemas.workflow import Node, ValidationIssue, ValidationResult, WorkflowDefinition
+
+
+def _validate_node_fields(
+    node_id: str,
+    node_data: Dict[str, Any],
+    spec: NodeSpec,
+) -> List[ValidationIssue]:
+    """
+    Validate each field in node_data against its NodeFieldSpec.
+    Checks: required, enum membership, numeric type and range, URL scheme.
+    """
+    issues: List[ValidationIssue] = []
+
+    for field_spec in spec.fields:
+        value = node_data.get(field_spec.name)
+        is_absent = value is None or value == ""
+
+        # Required check — must come before type checks
+        if field_spec.required and is_absent:
+            issues.append(ValidationIssue(
+                code="missing_required_field",
+                message=f'Node "{node_id}" is missing required field "{field_spec.name}".',
+                node_id=node_id,
+            ))
+            continue
+
+        if is_absent:
+            continue  # Optional field not provided — nothing more to check
+
+        str_value = str(value)
+
+        if field_spec.field_type == "enum":
+            if str_value not in field_spec.enum_values:
+                opts = ", ".join(f'"{v}"' for v in field_spec.enum_values)
+                issues.append(ValidationIssue(
+                    code="invalid_enum_value",
+                    message=(
+                        f'Node "{node_id}" field "{field_spec.name}" has invalid value '
+                        f'"{value}". Allowed: {opts}.'
+                    ),
+                    node_id=node_id,
+                ))
+
+        elif field_spec.field_type in ("float", "int"):
+            try:
+                num = float(str_value)
+                if field_spec.field_type == "int" and num != int(num):
+                    raise ValueError("not a whole number")
+            except (TypeError, ValueError):
+                kind = "whole number" if field_spec.field_type == "int" else "number"
+                issues.append(ValidationIssue(
+                    code="invalid_field_type",
+                    message=f'Node "{node_id}" field "{field_spec.name}" must be a {kind}, got "{value}".',
+                    node_id=node_id,
+                ))
+                continue
+
+            if field_spec.min_value is not None and num < field_spec.min_value:
+                issues.append(ValidationIssue(
+                    code="field_out_of_range",
+                    message=(
+                        f'Node "{node_id}" field "{field_spec.name}" must be '
+                        f'>= {field_spec.min_value}, got {value}.'
+                    ),
+                    node_id=node_id,
+                ))
+            if field_spec.max_value is not None and num > field_spec.max_value:
+                issues.append(ValidationIssue(
+                    code="field_out_of_range",
+                    message=(
+                        f'Node "{node_id}" field "{field_spec.name}" must be '
+                        f'<= {field_spec.max_value}, got {value}.'
+                    ),
+                    node_id=node_id,
+                ))
+
+        elif field_spec.field_type == "url":
+            if not (str_value.startswith("http://") or str_value.startswith("https://")):
+                issues.append(ValidationIssue(
+                    code="invalid_url",
+                    message=(
+                        f'Node "{node_id}" field "{field_spec.name}" must be a valid '
+                        f'HTTP/HTTPS URL, got "{value}".'
+                    ),
+                    node_id=node_id,
+                ))
+
+    return issues
 
 
 def validate_workflow(workflow: WorkflowDefinition) -> ValidationResult:
@@ -42,14 +130,8 @@ def validate_workflow(workflow: WorkflowDefinition) -> ValidationResult:
             ))
             continue
 
-        # 2) Required fields present and non-empty
-        for field_name in spec.required_fields:
-            if field_name not in node.data or node.data[field_name] in (None, ""):
-                errors.append(ValidationIssue(
-                    code="missing_required_field",
-                    message=f'Node "{node.id}" is missing required field "{field_name}".',
-                    node_id=node.id,
-                ))
+        # 2) Full field schema validation (type, required, enum, range, URL)
+        errors.extend(_validate_node_fields(node.id, node.data, spec))
 
     # 3) Edges reference existing nodes
     for index, edge in enumerate(workflow.edges):

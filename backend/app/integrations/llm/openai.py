@@ -67,7 +67,7 @@ class OpenAIProvider(BaseLLMProvider):
         messages.append({"role": "user", "content": request.prompt})
 
         kwargs = {
-            "model": request.model,
+            "model": model_cfg.api_id if model_cfg else request.model,
             "messages": messages,
             "temperature": temperature,
         }
