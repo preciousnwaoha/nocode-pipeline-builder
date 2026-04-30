@@ -45,7 +45,7 @@ export const apiNodeConfig = {
 
   outputFields: [
     {
-      label: 'output',
+      label: 'response',
       type: 'text',
       desc: 'API response',
     }

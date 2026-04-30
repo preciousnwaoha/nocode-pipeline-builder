@@ -1,3 +1,4 @@
+// frontend/src/store.js
 import { create } from "zustand";
 import { applyNodeChanges, applyEdgeChanges, MarkerType } from "reactflow";
 import { extractVariables } from "./utils/variableExtractor";
@@ -115,13 +116,14 @@ export const useStore = create((set, get) => ({
 
       // Find the dropdown field that controls this output
       const controllingField = config.fields?.find(
-        (f) => f.type === 'dropdown' && f.options?.includes(field.for)
+        (f) => f.type === "dropdown" && f.options?.includes(field.for),
       );
 
       if (!controllingField) return true; // No controlling field found, include
 
       // Check if current value matches the `for` condition
-      const currentValue = node.data[controllingField.name] ?? controllingField.defaultValue;
+      const currentValue =
+        node.data[controllingField.name] ?? controllingField.defaultValue;
       return currentValue === field.for;
     });
   },
@@ -245,7 +247,7 @@ export const useStore = create((set, get) => ({
       sourceNodes.forEach((sourceId) => {
         const edgeId = `${sourceId}->${targetNode.id}`;
         const existingEdge = edges.find(
-          (e) => e.source === sourceId && e.target === targetNode.id
+          (e) => e.source === sourceId && e.target === targetNode.id,
         );
 
         if (existingEdge) {
@@ -259,7 +261,6 @@ export const useStore = create((set, get) => ({
               height: "20px",
               width: "20px",
               // color: "blue",
-              
             },
             data: { ...existingEdge.data, isPending: false },
           });
@@ -307,7 +308,7 @@ export const useStore = create((set, get) => ({
     const isDuplicate = nodes.some(
       (n) =>
         n.id !== nodeId &&
-        (n.data.name === sanitizedName || n.id === sanitizedName)
+        (n.data.name === sanitizedName || n.id === sanitizedName),
     );
     if (isDuplicate) {
       console.warn(`Node name "${sanitizedName}" already exists`);

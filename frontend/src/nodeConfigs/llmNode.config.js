@@ -1,3 +1,4 @@
+// frontend/src/nodeConfigs/llmNode.config.js
 import { Sparkles } from 'lucide-react';
 
 export const llmNodeConfig = {

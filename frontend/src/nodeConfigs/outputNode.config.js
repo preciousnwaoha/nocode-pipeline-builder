@@ -1,3 +1,4 @@
+// frontend/src/nodeConfigs/outputNode.config.ts
 import { Upload } from 'lucide-react';
 
 export const outputNodeConfig = {

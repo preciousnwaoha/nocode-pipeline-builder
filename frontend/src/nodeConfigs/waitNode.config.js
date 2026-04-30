@@ -31,9 +31,9 @@ export const waitNodeConfig = {
 
   outputFields: [
     {
-      label: 'status',
+      label: 'done',
       type: 'text',
-      desc: 'Wait completion status',
+      desc: 'Wait completion signal',
     }
   ],
 
