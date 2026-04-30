@@ -160,7 +160,7 @@ NODE_SPECS: Dict[str, NodeSpec] = {
                 #                    anthropic.py ANTHROPIC_PROVIDER_CONFIG
                 enum_values=(
                     "gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini",
-                    "claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5",
+                    "claude-opus-4-7", "claude-sonnet-4-6", "claude-haiku-4-5",
                 ),
             ),
             NodeFieldSpec(name="temperature", field_type="float", required=False, min_value=0.0, max_value=2.0),

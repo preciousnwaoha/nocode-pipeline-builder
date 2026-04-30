@@ -33,7 +33,7 @@ export const llmNodeConfig = {
       label: 'Model',
       defaultValue: 'gpt-4o',
       desc: 'LLM model to use',
-      options: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-haiku-4-5'],
+      options: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini', 'claude-opus-4-7', 'claude-sonnet-4-6', 'claude-haiku-4-5'],
     }
   ],
 
