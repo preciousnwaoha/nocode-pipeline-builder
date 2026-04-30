@@ -31,9 +31,9 @@ export const llmNodeConfig = {
       type: 'dropdown',
       name: 'model',
       label: 'Model',
-      defaultValue: 'gpt-4',
+      defaultValue: 'gpt-4o',
       desc: 'LLM model to use',
-      options: ['gpt-4', 'gpt-3.5-turbo', 'claude-3', 'claude-2'],
+      options: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-haiku-4-5'],
     }
   ],
 

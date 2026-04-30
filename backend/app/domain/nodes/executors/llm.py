@@ -13,11 +13,11 @@ class LLMExecutor(BaseNodeExecutor):
     Executes an LLM node using the appropriate provider for the selected model.
 
     Inputs (from ctx.resolved_inputs — all {{ vars }} already substituted):
-      model       — frontend display name, e.g. "gpt-4"
+      model       — frontend display name, e.g. "gpt-4o"
       system      — system prompt (optional)
-      prompt      — user prompt
+      prompt      — user prompt (required; may not be empty after resolution)
       temperature — float, optional (falls back to model's default)
-      maxTokens   — int, optional (falls back to model's max_output_tokens)
+      maxTokens   — int, optional (falls back to provider default)
 
     Outputs:
       response    — the LLM's text response
@@ -28,8 +28,15 @@ class LLMExecutor(BaseNodeExecutor):
     """
 
     async def execute(self, ctx: NodeExecutionContext) -> Dict[str, Any]:
-        model = ctx.resolved_inputs.get("model", "gpt-4")
+        model = ctx.resolved_inputs.get("model", "gpt-4o")
         provider, model_config = get_provider_and_model(model)
+
+        prompt = ctx.resolved_inputs.get("prompt", "")
+        if not str(prompt).strip():
+            raise ValueError(
+                f"LLM node '{ctx.node_id}': prompt is empty after variable resolution. "
+                "Ensure all referenced input variables contain non-empty values."
+            )
 
         temperature = ctx.resolved_inputs.get("temperature")
         if temperature is not None:
@@ -48,7 +55,7 @@ class LLMExecutor(BaseNodeExecutor):
         request = LLMRequest(
             model=model,
             system=ctx.resolved_inputs.get("system", ""),
-            prompt=ctx.resolved_inputs.get("prompt", ""),
+            prompt=str(prompt),
             temperature=temperature,
             max_tokens=max_tokens,
         )

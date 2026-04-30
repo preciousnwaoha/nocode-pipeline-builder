@@ -32,7 +32,7 @@ VALID_PIPELINE = {
                 "nodeType": "llm",
                 "system": "You are helpful",
                 "prompt": "Summarize this: {{ input_0.text }}",
-                "model": "gpt-4",
+                "model": "gpt-4o",
             },
         },
         {
@@ -140,7 +140,7 @@ def test_variable_referencing_nonexistent_node_raises_error(client: TestClient):
                     "nodeType": "llm",
                     "system": "You are helpful",
                     "prompt": "Summarize: {{ ghost_node.text }}",
-                    "model": "gpt-4",
+                    "model": "gpt-4o",
                 },
             }
         ],
@@ -170,7 +170,7 @@ def test_variable_referencing_nonexistent_output_field_raises_error(client: Test
                     "nodeType": "llm",
                     "system": "You are helpful",
                     "prompt": "Use: {{ input_0.nonexistentField }}",
-                    "model": "gpt-4",
+                    "model": "gpt-4o",
                 },
             },
         ],
@@ -402,7 +402,7 @@ def test_output_field_name_matches_spec(client: TestClient, node_type: str, outp
     required_defaults = {
         "input":            {"inputType": "Text Field"},
         "text":             {"text": "hello"},
-        "llm":              {"system": "sys", "prompt": "p", "model": "gpt-4"},
+        "llm":              {"system": "sys", "prompt": "p", "model": "gpt-4o"},
         "output":           {"outputValue": "", "outputType": "Text"},
         "webSearch":        {"query": "test"},
         "api":              {"url": "http://example.com", "method": "GET"},
@@ -604,7 +604,7 @@ def test_invalid_llm_temperature_range_raises_error(client: TestClient):
                 "data": {
                     "nodeType": "llm",
                     "prompt": "hi",
-                    "model": "gpt-4",
+                    "model": "gpt-4o",
                     "temperature": 5.0,  # exceeds max of 2.0
                 },
             }
@@ -666,7 +666,7 @@ def test_optional_llm_temperature_absent_is_valid(client: TestClient):
             {
                 "id": "llm_0",
                 "type": "default",
-                "data": {"nodeType": "llm", "prompt": "hi", "model": "gpt-4"},
+                "data": {"nodeType": "llm", "prompt": "hi", "model": "gpt-4o"},
             }
         ],
         "edges": [],
