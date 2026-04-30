@@ -78,9 +78,9 @@ def test_claude_haiku_routes_to_anthropic():
 
 
 def test_claude_opus_routes_to_anthropic():
-    provider, model_cfg = get_provider_and_model("claude-opus-4-6")
+    provider, model_cfg = get_provider_and_model("claude-opus-4-7")
     assert provider.config.name == "anthropic"
-    assert model_cfg.api_id == "claude-opus-4-6"
+    assert model_cfg.api_id == "claude-opus-4-7"
 
 
 def test_unknown_model_raises_value_error():
@@ -117,7 +117,7 @@ def test_openai_config_has_current_models():
 def test_anthropic_config_has_current_models():
     model_names = [m.display_name for m in ANTHROPIC_PROVIDER_CONFIG.models]
     assert "claude-sonnet-4-6" in model_names
-    assert "claude-opus-4-6" in model_names
+    assert "claude-opus-4-7" in model_names
     assert "claude-haiku-4-5" in model_names
 
 
@@ -442,7 +442,7 @@ def test_full_pipeline_with_mocked_llm(client, mock_llm_response, mock_model_con
     reason="OPENAI_API_KEY not set — skipping real OpenAI integration test",
 )
 @pytest.mark.asyncio
-async def test_real_openai_chat_completion():
+async def test_integration_real_openai_chat_completion():
     """
     End-to-end smoke test against the live OpenAI API.
     Uses gpt-4o-mini (cheapest model) with a deterministic prompt.

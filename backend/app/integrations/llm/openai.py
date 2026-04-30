@@ -91,7 +91,7 @@ class OpenAIProvider(BaseLLMProvider):
             "temperature": temperature,
         }
         if max_tokens:
-            kwargs["max_tokens"] = max_tokens
+            kwargs["max_completion_tokens"] = max_tokens
 
         try:
             completion = await client.chat.completions.create(**kwargs)

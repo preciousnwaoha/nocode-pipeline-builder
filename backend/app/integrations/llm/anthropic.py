@@ -23,8 +23,8 @@ ANTHROPIC_PROVIDER_CONFIG = ProviderConfig(
     api_key_env_var="ANTHROPIC_API_KEY",
     models=[
         ModelConfig(
-            api_id="claude-opus-4-6",
-            display_name="claude-opus-4-6",
+            api_id="claude-opus-4-7",
+            display_name="claude-opus-4-7",
             capabilities=ModelCapabilities(chat=True),
             default_temperature=_DEFAULT_TEMP,
         ),
