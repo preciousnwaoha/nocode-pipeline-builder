@@ -439,6 +439,246 @@ def test_output_field_name_matches_spec(client: TestClient, node_type: str, outp
 
 
 # ---------------------------------------------------------------------------
+# Field schema validation — enum, numeric range, URL
+# ---------------------------------------------------------------------------
+
+
+def test_invalid_model_enum_value_raises_error(client: TestClient):
+    """An unrecognised model name must be rejected with invalid_enum_value."""
+    payload = {
+        "nodes": [
+            {
+                "id": "llm_0",
+                "type": "default",
+                "data": {
+                    "nodeType": "llm",
+                    "system": "sys",
+                    "prompt": "hi",
+                    "model": "gpt-99-turbo-ultra",   # not in the allowed list
+                },
+            }
+        ],
+        "edges": [],
+    }
+    body = client.post("/workflows/validate", json=payload).json()
+    assert body["is_valid"] is False
+    codes = [e["code"] for e in body["errors"]]
+    assert "invalid_enum_value" in codes
+
+
+def test_invalid_input_type_enum_raises_error(client: TestClient):
+    payload = {
+        "nodes": [
+            {
+                "id": "input_0",
+                "type": "default",
+                "data": {"nodeType": "input", "inputType": "Audio"},  # not a valid type
+            }
+        ],
+        "edges": [],
+    }
+    body = client.post("/workflows/validate", json=payload).json()
+    assert body["is_valid"] is False
+    codes = [e["code"] for e in body["errors"]]
+    assert "invalid_enum_value" in codes
+
+
+def test_invalid_output_type_enum_raises_error(client: TestClient):
+    payload = {
+        "nodes": [
+            {
+                "id": "output_0",
+                "type": "default",
+                "data": {
+                    "nodeType": "output",
+                    "outputValue": "hello",
+                    "outputType": "Video",   # not in ["Text", "Image"]
+                },
+            }
+        ],
+        "edges": [],
+    }
+    body = client.post("/workflows/validate", json=payload).json()
+    assert body["is_valid"] is False
+    codes = [e["code"] for e in body["errors"]]
+    assert "invalid_enum_value" in codes
+
+
+def test_invalid_api_method_enum_raises_error(client: TestClient):
+    payload = {
+        "nodes": [
+            {
+                "id": "api_0",
+                "type": "default",
+                "data": {
+                    "nodeType": "api",
+                    "url": "https://example.com",
+                    "method": "FETCH",   # not a valid HTTP method
+                },
+            }
+        ],
+        "edges": [],
+    }
+    body = client.post("/workflows/validate", json=payload).json()
+    assert body["is_valid"] is False
+    codes = [e["code"] for e in body["errors"]]
+    assert "invalid_enum_value" in codes
+
+
+def test_negative_wait_duration_raises_error(client: TestClient):
+    payload = {
+        "nodes": [
+            {
+                "id": "wait_0",
+                "type": "default",
+                "data": {"nodeType": "wait", "duration": -5},
+            }
+        ],
+        "edges": [],
+    }
+    body = client.post("/workflows/validate", json=payload).json()
+    assert body["is_valid"] is False
+    codes = [e["code"] for e in body["errors"]]
+    assert "field_out_of_range" in codes
+
+
+def test_excessive_wait_duration_raises_error(client: TestClient):
+    """Durations beyond 3600 s (1 hour) are rejected to prevent runaway pipelines."""
+    payload = {
+        "nodes": [
+            {
+                "id": "wait_0",
+                "type": "default",
+                "data": {"nodeType": "wait", "duration": 9999},
+            }
+        ],
+        "edges": [],
+    }
+    body = client.post("/workflows/validate", json=payload).json()
+    assert body["is_valid"] is False
+    codes = [e["code"] for e in body["errors"]]
+    assert "field_out_of_range" in codes
+
+
+def test_non_numeric_wait_duration_raises_error(client: TestClient):
+    payload = {
+        "nodes": [
+            {
+                "id": "wait_0",
+                "type": "default",
+                "data": {"nodeType": "wait", "duration": "fast"},
+            }
+        ],
+        "edges": [],
+    }
+    body = client.post("/workflows/validate", json=payload).json()
+    assert body["is_valid"] is False
+    codes = [e["code"] for e in body["errors"]]
+    assert "invalid_field_type" in codes
+
+
+def test_invalid_wait_unit_raises_error(client: TestClient):
+    payload = {
+        "nodes": [
+            {
+                "id": "wait_0",
+                "type": "default",
+                "data": {"nodeType": "wait", "duration": 5, "unit": "milliseconds"},
+            }
+        ],
+        "edges": [],
+    }
+    body = client.post("/workflows/validate", json=payload).json()
+    assert body["is_valid"] is False
+    codes = [e["code"] for e in body["errors"]]
+    assert "invalid_enum_value" in codes
+
+
+def test_invalid_llm_temperature_range_raises_error(client: TestClient):
+    """Temperature must be 0.0 – 2.0; values outside that range are rejected."""
+    payload = {
+        "nodes": [
+            {
+                "id": "llm_0",
+                "type": "default",
+                "data": {
+                    "nodeType": "llm",
+                    "prompt": "hi",
+                    "model": "gpt-4",
+                    "temperature": 5.0,  # exceeds max of 2.0
+                },
+            }
+        ],
+        "edges": [],
+    }
+    body = client.post("/workflows/validate", json=payload).json()
+    assert body["is_valid"] is False
+    codes = [e["code"] for e in body["errors"]]
+    assert "field_out_of_range" in codes
+
+
+@pytest.mark.parametrize("node_type,bad_url,field_name", [
+    ("api",              "not-a-url",                "url"),
+    ("api",              "ftp://example.com",         "url"),
+    ("youtubeTranscript", "youtube.com/watch?v=abc",  "url"),
+])
+def test_bad_url_raises_error(client: TestClient, node_type: str, bad_url: str, field_name: str):
+    """URL fields must start with http:// or https://."""
+    base_data: dict = {"nodeType": node_type, field_name: bad_url}
+    if node_type == "api":
+        base_data["method"] = "GET"
+
+    payload = {
+        "nodes": [{"id": "node_0", "type": "default", "data": base_data}],
+        "edges": [],
+    }
+    body = client.post("/workflows/validate", json=payload).json()
+    assert body["is_valid"] is False
+    codes = [e["code"] for e in body["errors"]]
+    assert "invalid_url" in codes, f"Expected invalid_url for {node_type} with url={bad_url!r}, got {codes}"
+
+
+def test_zero_duration_wait_is_valid(client: TestClient):
+    """Zero duration is explicitly allowed (used in tests for instant completion)."""
+    payload = {
+        "nodes": [
+            {
+                "id": "wait_0",
+                "type": "default",
+                "data": {"nodeType": "wait", "duration": 0, "unit": "seconds"},
+            },
+            {
+                "id": "output_0",
+                "type": "default",
+                "data": {"nodeType": "output", "outputValue": "{{ wait_0.done }}", "outputType": "Text"},
+            },
+        ],
+        "edges": [{"source": "wait_0", "target": "output_0"}],
+    }
+    body = client.post("/workflows/validate", json=payload).json()
+    assert body["is_valid"] is True, f"Zero-duration wait should be valid, got: {body['errors']}"
+
+
+def test_optional_llm_temperature_absent_is_valid(client: TestClient):
+    """temperature is optional — a valid LLM node without it should still pass."""
+    payload = {
+        "nodes": [
+            {
+                "id": "llm_0",
+                "type": "default",
+                "data": {"nodeType": "llm", "prompt": "hi", "model": "gpt-4"},
+            }
+        ],
+        "edges": [],
+    }
+    body = client.post("/workflows/validate", json=payload).json()
+    # The only error should be about missing required fields, NOT temperature
+    codes = [e["code"] for e in body["errors"]]
+    assert "field_out_of_range" not in codes
+    assert "invalid_field_type" not in codes
+
+
+# ---------------------------------------------------------------------------
 # Health check (sanity)
 # ---------------------------------------------------------------------------
 

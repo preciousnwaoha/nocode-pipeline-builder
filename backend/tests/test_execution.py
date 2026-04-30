@@ -188,46 +188,42 @@ def test_run_wait_node(client: TestClient):
 
 def test_run_unregistered_node_type_returns_clear_error(client: TestClient):
     """
-    The full test-sample pipeline includes an llm node, which has no executor yet.
-    The engine should fail with a descriptive error rather than raising an exception.
+    A node with a known NodeSpec but no registered executor should fail at execution
+    time with a descriptive error that names the missing type, not raise an exception.
+    webSearch has a NodeSpec but no executor is registered in app/main.py.
     """
     payload = {
         "nodes": [
             {
                 "id": "input_0",
                 "type": "default",
-                "data": {"nodeType": "input", "inputType": "Text Field", "text": "Hello world"},
+                "data": {"nodeType": "input", "inputType": "Text Field", "text": "cats"},
             },
             {
-                "id": "llm_0",
+                "id": "search_0",
                 "type": "default",
-                "data": {
-                    "nodeType": "llm",
-                    "system": "You are helpful",
-                    "prompt": "Summarize this: {{ input_0.text }}",
-                    "model": "gpt-4",
-                },
+                "data": {"nodeType": "webSearch", "query": "{{ input_0.text }}"},
             },
             {
                 "id": "output_0",
                 "type": "default",
                 "data": {
                     "nodeType": "output",
-                    "outputValue": "{{ llm_0.response }}",
+                    "outputValue": "{{ search_0.results }}",
                     "outputType": "Text",
                 },
             },
         ],
         "edges": [
-            {"source": "input_0", "target": "llm_0"},
-            {"source": "llm_0", "target": "output_0"},
+            {"source": "input_0", "target": "search_0"},
+            {"source": "search_0", "target": "output_0"},
         ],
     }
     body = client.post("/workflows/run", json=payload).json()
 
     assert body["is_success"] is False
     assert body["error"] is not None
-    assert "llm" in body["error"]
+    assert "webSearch" in body["error"]
 
 
 # ---------------------------------------------------------------------------

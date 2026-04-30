@@ -2,12 +2,18 @@
 Node specification registry.
 
 Each NodeSpec describes a node type's contract:
-  - required_fields: field names that must be non-empty in node.data
-  - outputs: the output fields the node can produce
+  - fields:   per-field schema (type, required, enum options, numeric ranges, URL)
+  - outputs:  output fields the node can produce
 
 OutputField supports conditional visibility via (condition_field, condition_value).
 This mirrors the frontend's `for` property on outputFields — an output is only
 available when node.data[condition_field] == condition_value.
+
+NodeFieldSpec drives both validation and (eventually) documentation / code-gen:
+  - field_type: "str" | "int" | "float" | "enum" | "url"
+  - required:   missing or empty value → missing_required_field error
+  - enum_values: exhaustive list of accepted strings for "enum" fields
+  - min_value / max_value: inclusive bounds for numeric fields
 
 The resolver — NodeSpec.resolve_output_fields(node_data) — returns only the
 fields actually available given the node's current configuration, enabling
@@ -16,7 +22,27 @@ precise variable validation and accurate autocomplete.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+
+
+@dataclass(frozen=True)
+class NodeFieldSpec:
+    """
+    Schema for a single configurable field on a node.
+
+    field_type values:
+      "str"   — any non-empty string (for required fields) or any string (optional)
+      "int"   — whole number; coerced from str/float at validation time
+      "float" — decimal number; coerced from str/int at validation time
+      "enum"  — one of enum_values (case-sensitive, matches frontend dropdown options)
+      "url"   — must start with http:// or https://
+    """
+    name: str
+    field_type: str  # "str" | "int" | "float" | "enum" | "url"
+    required: bool = True
+    enum_values: Tuple[str, ...] = ()
+    min_value: Optional[float] = None
+    max_value: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -40,16 +66,21 @@ class OutputField:
 class NodeSpec:
     type: str
     label: str
-    required_fields: List[str] = field(default_factory=list)
+    fields: List[NodeFieldSpec] = field(default_factory=list)
     outputs: List[OutputField] = field(default_factory=list)
+
+    @property
+    def required_fields(self) -> List[str]:
+        """Backward-compatible list of required field names."""
+        return [f.name for f in self.fields if f.required]
 
     def resolve_output_fields(self, node_data: Dict[str, Any]) -> List[str]:
         """
         Return the output field names available given the node's current config.
 
         Only fields whose condition is satisfied (or that have no condition) are
-        returned. This is what the validator and execution engine should use —
-        not all_output_field_names.
+        included. This is used by the validator and execution engine to check that
+        {{ nodeId.field }} references point to real, currently-available outputs.
         """
         result = []
         for output in self.outputs:
@@ -68,6 +99,12 @@ class NodeSpec:
         return [o.name for o in self.outputs]
 
 
+# ---------------------------------------------------------------------------
+# Registry
+# Enum values mirror the frontend dropdown options exactly. If a dropdown
+# is added or its options change, update both the frontend config and here.
+# ---------------------------------------------------------------------------
+
 NODE_SPECS: Dict[str, NodeSpec] = {
     # -------------------------------------------------------------------------
     # input — outputs depend on inputType dropdown selection
@@ -75,7 +112,14 @@ NODE_SPECS: Dict[str, NodeSpec] = {
     "input": NodeSpec(
         type="input",
         label="Input",
-        required_fields=["inputType"],
+        fields=[
+            NodeFieldSpec(
+                name="inputType",
+                field_type="enum",
+                required=True,
+                enum_values=("Text Field", "File"),
+            ),
+        ],
         outputs=[
             OutputField(name="text",        condition_field="inputType", condition_value="Text Field"),
             OutputField(name="file",        condition_field="inputType", condition_value="File"),
@@ -85,54 +129,131 @@ NODE_SPECS: Dict[str, NodeSpec] = {
     ),
 
     # -------------------------------------------------------------------------
-    # Unconditional nodes — all outputs always available
+    # text
     # -------------------------------------------------------------------------
     "text": NodeSpec(
         type="text",
         label="Text",
-        required_fields=["text"],
+        fields=[
+            NodeFieldSpec(name="text", field_type="str", required=True),
+        ],
         outputs=[OutputField(name="text")],
     ),
+
+    # -------------------------------------------------------------------------
+    # llm
+    # model enum mirrors frontend llmNode.config.js options
+    # temperature / maxTokens are optional advanced fields
+    # -------------------------------------------------------------------------
     "llm": NodeSpec(
         type="llm",
         label="LLM",
-        required_fields=["system", "prompt", "model"],
+        fields=[
+            NodeFieldSpec(name="system",      field_type="str",   required=False),
+            NodeFieldSpec(name="prompt",      field_type="str",   required=True),
+            NodeFieldSpec(
+                name="model",
+                field_type="enum",
+                required=True,
+                enum_values=("gpt-4", "gpt-3.5-turbo", "claude-3", "claude-2"),
+            ),
+            NodeFieldSpec(name="temperature", field_type="float", required=False, min_value=0.0, max_value=2.0),
+            NodeFieldSpec(name="maxTokens",   field_type="int",   required=False, min_value=1,   max_value=32768),
+        ],
         outputs=[OutputField(name="response")],
     ),
+
+    # -------------------------------------------------------------------------
+    # output — terminal node, no downstream outputs
+    # outputType enum mirrors frontend outputNode.config.js options
+    # -------------------------------------------------------------------------
     "output": NodeSpec(
         type="output",
         label="Output",
-        required_fields=["outputValue", "outputType"],
-        outputs=[],   # terminal node — produces no downstream outputs
+        fields=[
+            NodeFieldSpec(name="outputValue", field_type="str",  required=True),
+            NodeFieldSpec(
+                name="outputType",
+                field_type="enum",
+                required=True,
+                enum_values=("Text", "Image"),
+            ),
+        ],
+        outputs=[],
     ),
+
+    # -------------------------------------------------------------------------
+    # webSearch
+    # -------------------------------------------------------------------------
     "webSearch": NodeSpec(
         type="webSearch",
         label="Web Search",
-        required_fields=["query"],
+        fields=[
+            NodeFieldSpec(name="query", field_type="str", required=True),
+        ],
         outputs=[OutputField(name="results")],
     ),
+
+    # -------------------------------------------------------------------------
+    # api
+    # method enum mirrors frontend apiNode.config.js options
+    # -------------------------------------------------------------------------
     "api": NodeSpec(
         type="api",
         label="API",
-        required_fields=["url", "method"],
+        fields=[
+            NodeFieldSpec(name="url",    field_type="url",  required=True),
+            NodeFieldSpec(
+                name="method",
+                field_type="enum",
+                required=True,
+                enum_values=("GET", "POST", "PUT", "DELETE", "PATCH"),
+            ),
+            NodeFieldSpec(name="headers", field_type="str", required=False),
+            NodeFieldSpec(name="body",    field_type="str", required=False),
+        ],
         outputs=[OutputField(name="response")],
     ),
+
+    # -------------------------------------------------------------------------
+    # time — all fields optional
+    # -------------------------------------------------------------------------
     "time": NodeSpec(
         type="time",
         label="Time",
-        required_fields=[],
+        fields=[],
         outputs=[OutputField(name="now")],
     ),
+
+    # -------------------------------------------------------------------------
+    # wait
+    # duration: 0 – 3600 s (max 1 hour in seconds; multiplied by unit)
+    # unit enum mirrors frontend waitNode.config.js options
+    # -------------------------------------------------------------------------
     "wait": NodeSpec(
         type="wait",
         label="Wait",
-        required_fields=["duration"],
+        fields=[
+            NodeFieldSpec(name="duration", field_type="float", required=True, min_value=0.0, max_value=3600.0),
+            NodeFieldSpec(
+                name="unit",
+                field_type="enum",
+                required=False,
+                enum_values=("seconds", "minutes", "hours"),
+            ),
+        ],
         outputs=[OutputField(name="done")],
     ),
+
+    # -------------------------------------------------------------------------
+    # youtubeTranscript
+    # -------------------------------------------------------------------------
     "youtubeTranscript": NodeSpec(
         type="youtubeTranscript",
         label="YouTube Transcript",
-        required_fields=["url"],
+        fields=[
+            NodeFieldSpec(name="url", field_type="url", required=True),
+        ],
         outputs=[OutputField(name="transcript")],
     ),
 }

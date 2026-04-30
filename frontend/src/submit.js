@@ -48,7 +48,7 @@ Pending connections are shown in orange/yellow.`);
             };
 
             // Send POST request to backend
-            const response = await fetch('http://localhost:8000/pipelines/parse', {
+            const response = await fetch('http://localhost:8000/workflows/validate', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -63,16 +63,22 @@ Pending connections are shown in orange/yellow.`);
             const result = await response.json();
 
             // Display results in alert
+            const errorLines = result.errors?.length
+                ? result.errors.map(e => `  • [${e.code}] ${e.message}`).join('\n')
+                : '  None';
+            const warnLines = result.warnings?.length
+                ? result.warnings.map(w => `  • ${w.message}`).join('\n')
+                : '  None';
+
             const message = `Pipeline Analysis:
 
-Number of Nodes: ${result.num_nodes}
-Number of Edges: ${result.num_edges}
-Is DAG: ${result.is_dag ? 'Yes ✓' : 'No ✗ (contains cycles)'}
-
-${result.is_dag
-    ? 'Pipeline is valid and ready for execution!'
-    : 'Warning: Pipeline contains cycles and cannot be executed.'
-}`;
+Nodes: ${nodes.length}  |  Edges: ${edges.length}
+Valid: ${result.is_valid ? 'Yes ✓' : 'No ✗'}
+${result.is_valid ? `Execution order: ${result.topological_order.join(' → ')}` : ''}
+Errors:
+${errorLines}
+Warnings:
+${warnLines}`;
 
             alert(message);
 
