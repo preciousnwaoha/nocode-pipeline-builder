@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+from collections import defaultdict, deque
+from typing import Dict, List, Set
+
+from app.domain.nodes.specs import get_node_spec
+from app.domain.workflow.graph import (
+    extract_variables,
+    get_node_runtime_type,
+    iter_string_values,
+)
+from app.schemas.workflow import Node, ValidationIssue, ValidationResult, WorkflowDefinition
+
+
+def validate_workflow(workflow: WorkflowDefinition) -> ValidationResult:
+    errors: List[ValidationIssue] = []
+    warnings: List[ValidationIssue] = []
+
+    node_ids: Set[str] = set()
+    node_map: Dict[str, Node] = {}
+
+    # 1) Unique node ids + known node types
+    for node in workflow.nodes:
+        if node.id in node_ids:
+            errors.append(ValidationIssue(
+                code="duplicate_node_id",
+                message=f'Duplicate node id "{node.id}".',
+                node_id=node.id,
+            ))
+            continue
+
+        node_ids.add(node.id)
+        node_map[node.id] = node
+
+        node_type = get_node_runtime_type(node)
+        spec = get_node_spec(node_type)
+        if spec is None:
+            errors.append(ValidationIssue(
+                code="unknown_node_type",
+                message=f'Unknown node type "{node_type}" on node "{node.id}".',
+                node_id=node.id,
+            ))
+            continue
+
+        # 2) Required fields present and non-empty
+        for field_name in spec.required_fields:
+            if field_name not in node.data or node.data[field_name] in (None, ""):
+                errors.append(ValidationIssue(
+                    code="missing_required_field",
+                    message=f'Node "{node.id}" is missing required field "{field_name}".',
+                    node_id=node.id,
+                ))
+
+    # 3) Edges reference existing nodes
+    for index, edge in enumerate(workflow.edges):
+        if edge.source not in node_ids:
+            errors.append(ValidationIssue(
+                code="unknown_edge_source",
+                message=f'Edge source "{edge.source}" does not exist.',
+                edge_index=index,
+            ))
+        if edge.target not in node_ids:
+            errors.append(ValidationIssue(
+                code="unknown_edge_target",
+                message=f'Edge target "{edge.target}" does not exist.',
+                edge_index=index,
+            ))
+
+    # 4) Variable references resolve to real, currently-available outputs
+    #    Uses resolve_output_fields(node_data) — conditional outputs are only
+    #    valid when their condition is actually met in the source node's config.
+    for node in workflow.nodes:
+        node_type = get_node_runtime_type(node)
+        spec = get_node_spec(node_type)
+        if spec is None:
+            continue
+
+        for string_value in iter_string_values(node.data):
+            for source_node_id, output_field in extract_variables(string_value):
+                if source_node_id not in node_ids:
+                    errors.append(ValidationIssue(
+                        code="unknown_variable_source",
+                        message=f'Node "{node.id}" references unknown node "{source_node_id}".',
+                        node_id=node.id,
+                    ))
+                    continue
+
+                source_node = node_map[source_node_id]
+                source_type = get_node_runtime_type(source_node)
+                source_spec = get_node_spec(source_type)
+                if source_spec is None:
+                    continue
+
+                # Resolve against the source node's actual config, not all possible outputs
+                available = source_spec.resolve_output_fields(source_node.data)
+                if output_field not in available:
+                    errors.append(ValidationIssue(
+                        code="unknown_variable_field",
+                        message=(
+                            f'Node "{node.id}" references output field '
+                            f'"{output_field}" on "{source_node_id}", '
+                            f'but it is not available given its current configuration. '
+                            f'Available: {available or ["(none)"]}'
+                        ),
+                        node_id=node.id,
+                    ))
+
+    # 5) Build dependency graph (edges + implicit variable dependencies)
+    graph: Dict[str, Set[str]] = defaultdict(set)
+    indegree: Dict[str, int] = {node.id: 0 for node in workflow.nodes}
+
+    def add_dependency(source: str, target: str) -> None:
+        if source == target:
+            errors.append(ValidationIssue(
+                code="self_dependency",
+                message=f'Node "{target}" depends on itself.',
+                node_id=target,
+            ))
+            return
+        if target not in graph[source]:
+            graph[source].add(target)
+            indegree[target] += 1
+
+    for edge in workflow.edges:
+        if edge.source in node_ids and edge.target in node_ids:
+            add_dependency(edge.source, edge.target)
+
+    for node in workflow.nodes:
+        for string_value in iter_string_values(node.data):
+            for source_node_id, _ in extract_variables(string_value):
+                if source_node_id in node_ids:
+                    add_dependency(source_node_id, node.id)
+
+    # 6) Topological sort — Kahn's algorithm
+    queue = deque(nid for nid, deg in indegree.items() if deg == 0)
+    topological_order: List[str] = []
+    while queue:
+        current = queue.popleft()
+        topological_order.append(current)
+        for neighbor in graph[current]:
+            indegree[neighbor] -= 1
+            if indegree[neighbor] == 0:
+                queue.append(neighbor)
+
+    # 7) Cycle detection
+    if len(topological_order) != len(workflow.nodes):
+        errors.append(ValidationIssue(
+            code="cycle_detected",
+            message="The workflow graph contains a cycle.",
+        ))
+
+    is_valid = len(errors) == 0
+    return ValidationResult(
+        is_valid=is_valid,
+        errors=errors,
+        warnings=warnings,
+        topological_order=topological_order if is_valid else [],
+    )

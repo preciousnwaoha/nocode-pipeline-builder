@@ -30,9 +30,9 @@ export const webSearchNodeConfig = {
 
   outputFields: [
     {
-      label: 'snippets',
+      label: 'results',
       type: 'text[]',
-      desc: 'Search result snippets',
+      desc: 'Search results',
     }
   ],
 

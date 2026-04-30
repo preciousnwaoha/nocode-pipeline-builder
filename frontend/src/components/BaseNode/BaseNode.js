@@ -1,4 +1,4 @@
-// src/components/BaseNode/BaseNode.js
+// frontend/src/components/BaseNode/BaseNode.js
 import React, { useCallback, useRef, useState } from "react";
 import { Handle, Position } from "reactflow";
 import { useStore } from "../../store";

@@ -32,9 +32,9 @@ export const timeNodeConfig = {
 
   outputFields: [
     {
-      label: 'processed_time',
+      label: 'now',
       type: 'text',
-      desc: 'Formatted time output',
+      desc: 'Formatted current time',
     }
   ],
 

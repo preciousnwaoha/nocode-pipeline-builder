@@ -1,3 +1,4 @@
+// frontend/src/nodeConfigs/index.js
 // Import all node configurations
 import { inputNodeConfig } from './inputNode.config';
 import { outputNodeConfig } from './outputNode.config';

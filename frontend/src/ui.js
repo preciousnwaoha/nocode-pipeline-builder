@@ -1,4 +1,4 @@
-
+// frontend/src/ui.js
 // Displays the drag-and-drop UI
 
 import { useState, useRef, useCallback } from 'react';

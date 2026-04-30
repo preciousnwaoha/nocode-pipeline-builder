@@ -1,63 +1,85 @@
-# VectorShift Pipeline Builder - Backend
+# No-Code AI Pipeline Builder — Backend
 
-A FastAPI backend that analyzes pipeline graphs for DAG validation.
+FastAPI backend for the no-code AI pipeline builder. Responsible for workflow validation,
+execution, persistence, and provider integrations.
 
 ## Quick Start
 
 ```bash
-pip install fastapi uvicorn pydantic
-uvicorn main:app --reload
+pip install -r requirements.txt
+python main.py          # runs on http://localhost:8000 with --reload
 ```
-
-The server runs at `http://localhost:8000`.
 
 ## API Endpoints
 
-### Health Check
+### Health
+
 ```
-GET /
-Response: { "Ping": "Pong" }
+GET /health
+→ { "status": "ok" }
 ```
 
-### Parse Pipeline
+### Validate a workflow
+
+Accepts a `WorkflowDefinition` (nodes + edges) and returns a structured validation
+result including topological order.
+
 ```
-POST /pipelines/parse
+POST /workflows/validate
 Content-Type: application/json
 
-Request Body:
 {
   "nodes": [
-    { "id": "input_0", "type": "input", "data": {...} }
+    { "id": "input_0", "type": "default", "data": { "nodeType": "input", "inputType": "Text Field" } },
+    { "id": "llm_0",   "type": "default", "data": { "nodeType": "llm", "system": "You are helpful", "prompt": "Summarize: {{ input_0.text }}", "model": "gpt-4" } },
+    { "id": "output_0","type": "default", "data": { "nodeType": "output", "outputValue": "{{ llm_0.response }}", "outputType": "Text" } }
   ],
   "edges": [
-    { "source": "input_0", "target": "text_0" }
+    { "source": "input_0", "target": "llm_0" },
+    { "source": "llm_0",   "target": "output_0" }
   ]
 }
 
-Response:
-{
-  "num_nodes": 2,
-  "num_edges": 1,
-  "is_dag": true
-}
+→ { "is_valid": true, "errors": [], "warnings": [], "topological_order": ["input_0", "llm_0", "output_0"] }
 ```
 
-## Code Structure
+## Key naming conventions
 
-### main.py
+| Name | What it is |
+|---|---|
+| `WorkflowDefinition` | The graph itself — nodes, edges, and their configuration. What the frontend sends. |
+| `WorkflowRecord` | The saved record in the database — id, name, owner_id, timestamps, and an embedded WorkflowDefinition. |
 
-- **Pydantic Models**: `Node`, `Edge`, `Pipeline` for request validation
-- **detect_dag()**: Uses Kahn's algorithm for topological sort to detect cycles
-- **parse_pipeline()**: Endpoint that returns node/edge counts and DAG status
+Do not use bare `Workflow` as a class or variable name. See `app/schemas/workflow.py` for the authoritative definitions.
 
-### DAG Detection Algorithm
+## Running tests
 
-Uses Kahn's topological sort:
-1. Build adjacency list and in-degree map from edges
-2. Start with nodes that have in-degree 0
-3. Process each node, decrementing neighbors' in-degrees
-4. If all nodes are visited, graph is a DAG (no cycles)
+```bash
+pytest tests/ -v
+```
 
-## CORS Configuration
+## Project structure
 
-Configured to allow requests from `http://localhost:3000` (React frontend).
+```
+backend/
+  app/
+    main.py                    # FastAPI app, routers registered here
+    api/routes/
+      health.py                # GET /health
+      workflows.py             # POST /workflows/validate (more routes coming)
+    domain/
+      workflow/
+        validator.py           # Full graph validation logic
+      nodes/
+        specs.py               # Node type registry (required + output fields)
+    schemas/
+      workflow.py              # WorkflowDefinition, WorkflowRecord, ValidationResult
+  tests/
+    test_validation.py         # Validation endpoint tests
+  main.py                      # Entrypoint (runs uvicorn)
+  requirements.txt
+```
+
+## CORS
+
+Configured for `http://localhost:3000` (React frontend).
