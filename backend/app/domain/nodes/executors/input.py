@@ -23,13 +23,14 @@ class InputExecutor(BaseNodeExecutor):
             return {"text": inputs.get("text", "")}
 
         if input_type == "File":
-            # File upload is not yet implemented — return stubs so the engine
-            # can run without crashing. Real implementation will populate these
-            # from uploaded file content.
+            file_ref = inputs.get("file")
+            file_name = inputs.get("file_name") or (
+                file_ref.get("filename") if isinstance(file_ref, dict) else ""
+            )
             return {
-                "file": inputs.get("file", None),
+                "file": file_ref,
                 "parsed_text": inputs.get("parsed_text", ""),
-                "file_name": inputs.get("file_name", ""),
+                "file_name": file_name,
             }
 
         raise ValueError(f"InputExecutor: unknown inputType '{input_type}'")

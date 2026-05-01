@@ -3,7 +3,7 @@ import { Clock } from 'lucide-react';
 export const timeNodeConfig = {
   type: 'time',
   label: 'Time',
-  description: 'Get current time in specified format',
+  description: 'Get current time or format a manual date/time',
   icon: Clock,
 
   style: {
@@ -12,6 +12,22 @@ export const timeNodeConfig = {
   },
 
   fields: [
+    {
+      type: 'segmented',
+      name: 'mode',
+      label: 'Mode',
+      defaultValue: 'now',
+      options: ['now()', 'Manual'],
+      optionValues: ['now', 'manual'],
+    },
+    {
+      type: 'datetime',
+      name: 'manualTime',
+      label: 'Manual Time',
+      defaultValue: '',
+      desc: 'Date/time to use when mode is "manual"',
+      showWhen: { field: 'mode', value: 'manual' },
+    },
     {
       type: 'dropdown',
       name: 'timezone',
@@ -24,8 +40,8 @@ export const timeNodeConfig = {
       type: 'dropdown',
       name: 'format',
       label: 'Output Format',
-      defaultValue: 'MM/DD/YYYY',
-      desc: 'Date/time format',
+      defaultValue: 'ISO',
+      desc: 'Date/time output format',
       options: ['MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD', 'timestamp', 'ISO', 'human'],
     }
   ],
@@ -34,12 +50,12 @@ export const timeNodeConfig = {
     {
       label: 'now',
       type: 'text',
-      desc: 'Formatted current time',
+      desc: 'Formatted time string',
     }
   ],
 
   handles: {
-    targets: [], // Dynamic based on variables used
-    sources: [] // Dynamic based on outputFields
+    targets: [],
+    sources: []
   }
 };

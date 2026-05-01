@@ -87,7 +87,11 @@ def _validate_node_fields(
                 ))
 
         elif field_spec.field_type == "url":
-            if not (str_value.startswith("http://") or str_value.startswith("https://")):
+            # Skip format check when the value is (or contains) a template variable —
+            # it will be resolved to a real URL before execution.
+            if "{{" in str_value:
+                pass
+            elif not (str_value.startswith("http://") or str_value.startswith("https://")):
                 issues.append(ValidationIssue(
                     code="invalid_url",
                     message=(
@@ -96,6 +100,73 @@ def _validate_node_fields(
                     ),
                     node_id=node_id,
                 ))
+
+    return issues
+
+
+def _has_kv_rows(value: Any) -> bool:
+    return isinstance(value, list) and any(
+        isinstance(row, dict) and row.get("key") for row in value
+    )
+
+
+def _validate_cross_fields(node: Node, node_type: str) -> List[ValidationIssue]:
+    issues: List[ValidationIssue] = []
+    data = node.data
+
+    if node_type == "fileLoader":
+        source_mode = data.get("sourceMode")
+        if source_mode == "upload":
+            input_mode = data.get("fileInputMode") or "upload"
+            if input_mode == "upload" and not data.get("file"):
+                issues.append(ValidationIssue(
+                    code="missing_required_field",
+                    message=f'Node "{node.id}" is missing required field "file".',
+                    node_id=node.id,
+                ))
+            elif input_mode == "variable" and not data.get("fileVariable"):
+                issues.append(ValidationIssue(
+                    code="missing_required_field",
+                    message=f'Node "{node.id}" is missing required field "fileVariable".',
+                    node_id=node.id,
+                ))
+            elif input_mode not in ("upload", "variable"):
+                issues.append(ValidationIssue(
+                    code="invalid_enum_value",
+                    message=f'Node "{node.id}" field "fileInputMode" must be "upload" or "variable".',
+                    node_id=node.id,
+                ))
+        elif source_mode == "filename" and not data.get("fileNameInput"):
+            issues.append(ValidationIssue(
+                code="missing_required_field",
+                message=f'Node "{node.id}" is missing required field "fileNameInput".',
+                node_id=node.id,
+            ))
+
+    if node_type == "time":
+        if data.get("mode") == "manual" and not data.get("manualTime"):
+            issues.append(ValidationIssue(
+                code="missing_required_field",
+                message=f'Node "{node.id}" is missing required field "manualTime".',
+                node_id=node.id,
+            ))
+
+    if node_type == "api":
+        method = str(data.get("method") or "GET").upper()
+        has_files = _has_kv_rows(data.get("files"))
+        body_raw = data.get("bodyRaw") is True or str(data.get("bodyRaw")).lower() in ("true", "yes", "1")
+        if has_files and method == "GET":
+            issues.append(ValidationIssue(
+                code="invalid_field_combination",
+                message=f'Node "{node.id}" cannot send multipart files with GET.',
+                node_id=node.id,
+            ))
+        if has_files and body_raw:
+            issues.append(ValidationIssue(
+                code="invalid_field_combination",
+                message=f'Node "{node.id}" cannot combine raw JSON body with multipart files.',
+                node_id=node.id,
+            ))
 
     return issues
 
@@ -132,9 +203,17 @@ def validate_workflow(workflow: WorkflowDefinition) -> ValidationResult:
 
         # 2) Full field schema validation (type, required, enum, range, URL)
         errors.extend(_validate_node_fields(node.id, node.data, spec))
+        errors.extend(_validate_cross_fields(node, node_type))
 
-    # 3) Edges reference existing nodes
+    # 3) Edges reference existing nodes; explicit self-edges are rejected early
     for index, edge in enumerate(workflow.edges):
+        if edge.source == edge.target:
+            errors.append(ValidationIssue(
+                code="self_edge",
+                message=f'Edge at index {index} connects node "{edge.source}" to itself.',
+                edge_index=index,
+            ))
+            continue  # Skip source/target existence checks for self-edges
         if edge.source not in node_ids:
             errors.append(ValidationIssue(
                 code="unknown_edge_source",

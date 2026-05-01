@@ -1,47 +1,48 @@
 // frontend/src/nodeConfigs/index.js
-// Import all node configurations
-import { inputNodeConfig } from './inputNode.config';
-import { outputNodeConfig } from './outputNode.config';
-import { llmNodeConfig } from './llmNode.config';
-import { textNodeConfig } from './textNode.config';
-import { webSearchNodeConfig } from './webSearchNode.config';
-import { apiNodeConfig } from './apiNode.config';
-import { timeNodeConfig } from './timeNode.config';
-import { waitNodeConfig } from './waitNode.config';
+import { inputNodeConfig }          from './inputNode.config';
+import { outputNodeConfig }         from './outputNode.config';
+import { llmNodeConfig }            from './llmNode.config';
+import { textNodeConfig }           from './textNode.config';
+import { webSearchNodeConfig }      from './webSearchNode.config';
+import { apiNodeConfig }            from './apiNode.config';
+import { timeNodeConfig }           from './timeNode.config';
+import { waitNodeConfig }           from './waitNode.config';
 import { youtubeTranscriptNodeConfig } from './youtubeTranscriptNode.config';
+import { fileLoaderNodeConfig }     from './fileLoaderNode.config';
+import { urlScraperNodeConfig }     from './urlScraperNode.config';
+import { codeExecutionNodeConfig }  from './codeExecutionNode.config';
+import { workflowNodeConfig }       from './workflowNode.config';
 
 /**
- * Central registry of all node configurations
- * Maps node type to its configuration object
+ * Central registry of all node configurations.
+ * Maps node type → config object.
  */
 export const nodeConfigs = {
-  // Core nodes
-  input: inputNodeConfig,
-  output: outputNodeConfig,
-  llm: llmNodeConfig,
-  text: textNodeConfig,
+  // Core I/O
+  input:              inputNodeConfig,
+  output:             outputNodeConfig,
 
-  // Additional nodes
-  webSearch: webSearchNodeConfig,
-  api: apiNodeConfig,
-  time: timeNodeConfig,
-  wait: waitNodeConfig,
-  youtubeTranscript: youtubeTranscriptNodeConfig,
+  // AI / LLM
+  llm:                llmNodeConfig,
+
+  // Data / text
+  text:               textNodeConfig,
+  fileLoader:         fileLoaderNodeConfig,
+
+  // Web
+  webSearch:          webSearchNodeConfig,
+  urlScraper:         urlScraperNodeConfig,
+  api:                apiNodeConfig,
+  youtubeTranscript:  youtubeTranscriptNodeConfig,
+
+  // Utilities
+  time:               timeNodeConfig,
+  wait:               waitNodeConfig,
+
+  // Advanced / scaffolds
+  codeExecution:      codeExecutionNodeConfig,
+  workflow:           workflowNodeConfig,
 };
 
-/**
- * Get configuration for a specific node type
- * @param {string} type - The node type
- * @returns {object} The node configuration
- */
-export const getNodeConfig = (type) => {
-  return nodeConfigs[type] || null;
-};
-
-/**
- * Get all available node types
- * @returns {string[]} Array of node type identifiers
- */
-export const getNodeTypes = () => {
-  return Object.keys(nodeConfigs);
-};
+export const getNodeConfig = (type) => nodeConfigs[type] || null;
+export const getNodeTypes  = ()     => Object.keys(nodeConfigs);

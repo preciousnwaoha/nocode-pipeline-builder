@@ -190,7 +190,7 @@ def test_run_unregistered_node_type_returns_clear_error(client: TestClient):
     """
     A node with a known NodeSpec but no registered executor should fail at execution
     time with a descriptive error that names the missing type, not raise an exception.
-    webSearch has a NodeSpec but no executor is registered in app/main.py.
+    youtubeTranscript has a NodeSpec but no executor is registered in app/main.py.
     """
     payload = {
         "nodes": [
@@ -200,30 +200,33 @@ def test_run_unregistered_node_type_returns_clear_error(client: TestClient):
                 "data": {"nodeType": "input", "inputType": "Text Field", "text": "cats"},
             },
             {
-                "id": "search_0",
+                "id": "yt_0",
                 "type": "default",
-                "data": {"nodeType": "webSearch", "query": "{{ input_0.text }}"},
+                "data": {
+                    "nodeType": "youtubeTranscript",
+                    "url": "https://youtube.com/watch?v=abc123",
+                },
             },
             {
                 "id": "output_0",
                 "type": "default",
                 "data": {
                     "nodeType": "output",
-                    "outputValue": "{{ search_0.results }}",
+                    "outputValue": "{{ yt_0.transcript }}",
                     "outputType": "Text",
                 },
             },
         ],
         "edges": [
-            {"source": "input_0", "target": "search_0"},
-            {"source": "search_0", "target": "output_0"},
+            {"source": "input_0", "target": "yt_0"},
+            {"source": "yt_0", "target": "output_0"},
         ],
     }
     body = client.post("/workflows/run", json=payload).json()
 
     assert body["is_success"] is False
     assert body["error"] is not None
-    assert "webSearch" in body["error"]
+    assert "youtubeTranscript" in body["error"]
 
 
 # ---------------------------------------------------------------------------
@@ -272,3 +275,39 @@ def test_variable_propagates_through_text_chain(client: TestClient):
 
     assert body["is_success"] is True
     assert body["final_outputs"]["output_0"]["value"] == "base-a-b"
+
+
+# ---------------------------------------------------------------------------
+# List output handling
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_list_output_preserved_as_whole_value_variable():
+    """
+    When a node output is a list and the entire field is a single variable
+    reference, the list is passed as-is (type preserved).
+    """
+    from app.domain.execution.engine import _resolve_variables
+
+    node_outputs = {"search_0": {"result_urls": ["https://a.com", "https://b.com"]}}
+
+    # Whole-value variable → list preserved
+    result = _resolve_variables("{{ search_0.result_urls }}", node_outputs)
+    assert result == ["https://a.com", "https://b.com"]
+
+
+@pytest.mark.asyncio
+async def test_list_output_joined_with_newline_when_inline():
+    """
+    When a list variable is embedded inside a larger string (inline),
+    the items are joined with newlines rather than Python repr.
+    """
+    from app.domain.execution.engine import _resolve_variables
+
+    node_outputs = {"search_0": {"result_urls": ["https://a.com", "https://b.com"]}}
+
+    result = _resolve_variables("Sources:\n{{ search_0.result_urls }}", node_outputs)
+    assert result == "Sources:\nhttps://a.com\nhttps://b.com"
+    # Must NOT contain bracket notation from Python's str(list)
+    assert "[" not in result

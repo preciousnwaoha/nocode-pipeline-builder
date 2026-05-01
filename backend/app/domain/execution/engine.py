@@ -49,7 +49,11 @@ def _resolve_variables(value: Any, node_outputs: Dict[str, Dict[str, Any]]) -> A
         # Inline variable(s) inside a larger string — always a string result
         def _sub(m: Any) -> str:
             node_id, field_name = m.group(1), m.group(2)
-            return str(node_outputs.get(node_id, {}).get(field_name, m.group(0)))
+            val = node_outputs.get(node_id, {}).get(field_name, m.group(0))
+            # Lists inline → newline-separated (better for LLM prompts than Python repr)
+            if isinstance(val, list):
+                return "\n".join(str(item) for item in val)
+            return str(val)
         return VARIABLE_PATTERN.sub(_sub, value)
     if isinstance(value, dict):
         return {k: _resolve_variables(v, node_outputs) for k, v in value.items()}

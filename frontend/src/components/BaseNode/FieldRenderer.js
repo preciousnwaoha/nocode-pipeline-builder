@@ -5,12 +5,17 @@ import Dropdown from '../fields/Dropdown';
 import IntegerInput from '../fields/IntegerInput';
 import Switch from '../fields/Switch';
 import NodeLink from '../fields/NodeLink';
+import SegmentedControl from '../fields/SegmentedControl';
+import DatetimeInput from '../fields/DatetimeInput';
+import FileField from '../fields/FileField';
+import ApiTabsField from '../fields/ApiTabsField';
+import KeyValueField from '../fields/KeyValueField';
 
 /**
  * Renders different field types based on field configuration
  * Maps field types to appropriate components
  */
-export const FieldRenderer = ({ field, value, onChange, onBlur, currentNodeId }) => {
+export const FieldRenderer = ({ field, value, data, onChange, onBlur, currentNodeId }) => {
   const fieldId = `field-${field.name}`;
 
   // Handler for field changes
@@ -27,6 +32,8 @@ export const FieldRenderer = ({ field, value, onChange, onBlur, currentNodeId })
           onBlur={(val) => onBlur && onBlur(field.name, val)}
           currentNodeId={currentNodeId}
           fieldConfig={field}
+          minRows={field.minRows}
+          maxRows={field.maxRows}
         />
       );
 
@@ -59,6 +66,62 @@ export const FieldRenderer = ({ field, value, onChange, onBlur, currentNodeId })
           onChange={handleChange}
           label={field.label}
           desc={field.desc}
+        />
+      );
+
+    case 'segmented':
+      return (
+        <SegmentedControl
+          options={field.options || []}
+          optionValues={field.optionValues || field.options || []}
+          value={value ?? field.defaultValue ?? ''}
+          onChange={handleChange}
+          size="sm"
+        />
+      );
+
+    case 'datetime':
+      return (
+        <DatetimeInput
+          value={value ?? field.defaultValue ?? ''}
+          onChange={handleChange}
+          onBlur={(val) => onBlur && onBlur(field.name, val)}
+        />
+      );
+
+    case 'fileField':
+      // FileField writes multiple keys directly into node.data (fileInputMode, file_name,
+      // fileVariable), so it needs the raw onChange(fieldName, value) handler, not wrapped.
+      return (
+        <FileField
+          data={data}
+          onChange={onChange}
+          currentNodeId={currentNodeId}
+        />
+      );
+
+    case 'keyValue':
+      // Stores a [{key, value}] array at field.name in node.data.
+      // Config options: keyType, valueType, addLabel, keyPlaceholder, valuePlaceholder
+      return (
+        <KeyValueField
+          rows={value ?? field.defaultValue ?? []}
+          onChange={handleChange}
+          keyType={field.keyType}
+          valueType={field.valueType}
+          addLabel={field.addLabel}
+          keyPlaceholder={field.keyPlaceholder}
+          valuePlaceholder={field.valuePlaceholder}
+        />
+      );
+
+    case 'apiTabs':
+      // ApiTabsField writes multiple keys (headers, queryParams, body, bodyRaw,
+      // bodyRawContent, files) directly into node.data.
+      return (
+        <ApiTabsField
+          data={data}
+          onChange={onChange}
         />
       );
 

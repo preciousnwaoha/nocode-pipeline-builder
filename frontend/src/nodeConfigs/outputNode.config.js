@@ -26,7 +26,7 @@ export const outputNodeConfig = {
       label: 'Type',
       defaultValue: 'Text',
       desc: 'Output display type',
-      options: ['Text', 'Image'],
+      options: ['Text', 'Image', 'File'],
     }
   ],
 

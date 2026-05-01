@@ -2,7 +2,7 @@
 import { useEffect } from 'react';
 import { PipelineToolbar } from './toolbar';
 import { PipelineUI } from './ui';
-import { SubmitButton } from './submit';
+import { ExecutionPanel } from './components/ExecutionPanel/ExecutionPanel';
 import { useStore } from './store';
 
 function App() {
@@ -18,10 +18,13 @@ function App() {
   }, [theme]);
 
   return (
-    <div className="min-h-screen bg-slate-100 dark:bg-background flex flex-col transition-colors">
+    <div className="h-screen bg-slate-100 dark:bg-background flex flex-col transition-colors overflow-hidden">
       <PipelineToolbar />
-      <PipelineUI />
-      <SubmitButton />
+      {/* Canvas + execution panel side-by-side, fills remaining height */}
+      <div className="flex flex-1 min-h-0">
+        <PipelineUI />
+        <ExecutionPanel />
+      </div>
     </div>
   );
 }

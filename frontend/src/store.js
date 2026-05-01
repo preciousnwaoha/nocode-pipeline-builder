@@ -25,6 +25,49 @@ export const useStore = create((set, get) => ({
   nodes: [],
   edges: [],
 
+  // ---------------------------------------------------------------------------
+  // Workflow execution state
+  // runStatus:      'idle' | 'running' | 'success' | 'error'
+  // nodeRunResults: { [nodeId]: { status: 'success'|'error', outputs: {}, error: string|null } }
+  // runError:       workflow-level error (validation failure, network error, etc.)
+  // finalOutputs:   { [nodeId]: { value, type } } — only output nodes
+  // ---------------------------------------------------------------------------
+  runStatus: 'idle',
+  nodeRunResults: {},
+  runError: null,
+  finalOutputs: {},
+  runId: null,
+
+  setRunning: () => set({
+    runStatus: 'running',
+    nodeRunResults: {},
+    runError: null,
+    finalOutputs: {},
+    runId: null,
+  }),
+
+  setRunComplete: (runId, nodeResultsMap, finalOutputs) => set({
+    runStatus: 'success',
+    nodeRunResults: nodeResultsMap,
+    finalOutputs,
+    runId,
+  }),
+
+  setRunFailed: (runId, error, nodeResultsMap) => set({
+    runStatus: 'error',
+    nodeRunResults: nodeResultsMap,
+    runError: error,
+    runId,
+  }),
+
+  clearRun: () => set({
+    runStatus: 'idle',
+    nodeRunResults: {},
+    runError: null,
+    finalOutputs: {},
+    runId: null,
+  }),
+
   // Node counters for ID generation - dynamically created from nodeConfigs
   nodeCounters: Object.keys(nodeConfigs).reduce((acc, key) => {
     acc[key] = 0;
@@ -64,6 +107,8 @@ export const useStore = create((set, get) => ({
 
   // Manual edge creation (drag from handle to handle) creates PENDING edge
   onConnect: (connection) => {
+    // Prevent self-edges — a node cannot connect to itself
+    if (connection.source === connection.target) return;
     const { edges } = get();
     const newEdge = {
       ...connection,
@@ -287,9 +332,16 @@ export const useStore = create((set, get) => ({
     });
 
     // Step 2: Preserve manually-created pending edges (user dragged but no variable yet)
+    // Drop any whose source or target node no longer exists.
+    const nodeIds = new Set(nodes.map((n) => n.id));
     edges.forEach((edge) => {
       const edgeId = `${edge.source}->${edge.target}`;
-      if (!edgeMap.has(edgeId) && edge.data?.isPending) {
+      if (
+        !edgeMap.has(edgeId) &&
+        edge.data?.isPending &&
+        nodeIds.has(edge.source) &&
+        nodeIds.has(edge.target)
+      ) {
         newEdges.push(edge);
       }
     });
