@@ -687,3 +687,60 @@ def test_health_endpoint(client: TestClient):
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+# ---------------------------------------------------------------------------
+# Self-edge validation
+# ---------------------------------------------------------------------------
+
+
+def test_explicit_self_edge_is_rejected(client: TestClient):
+    """An edge whose source and target are the same node must be rejected."""
+    payload = {
+        "nodes": [
+            {"id": "text_0", "type": "default", "data": {"nodeType": "text", "text": "hello"}},
+        ],
+        "edges": [{"source": "text_0", "target": "text_0"}],
+    }
+    response = client.post("/workflows/validate", json=payload)
+    body = response.json()
+
+    assert body["is_valid"] is False
+    codes = [e["code"] for e in body["errors"]]
+    assert "self_edge" in codes
+
+
+def test_self_edge_error_names_the_node(client: TestClient):
+    """The self_edge error message should mention the offending node id."""
+    payload = {
+        "nodes": [
+            {"id": "llm_0", "type": "default", "data": {
+                "nodeType": "llm",
+                "prompt": "hello",
+                "model": "gpt-4o",
+            }},
+        ],
+        "edges": [{"source": "llm_0", "target": "llm_0"}],
+    }
+    body = client.post("/workflows/validate", json=payload).json()
+
+    assert body["is_valid"] is False
+    self_edge_errors = [e for e in body["errors"] if e["code"] == "self_edge"]
+    assert len(self_edge_errors) == 1
+    assert "llm_0" in self_edge_errors[0]["message"]
+
+
+def test_self_edge_does_not_also_raise_unknown_edge_errors(client: TestClient):
+    """A self-edge should only produce self_edge, not unknown_edge_source/target."""
+    payload = {
+        "nodes": [
+            {"id": "text_0", "type": "default", "data": {"nodeType": "text", "text": "hi"}},
+        ],
+        "edges": [{"source": "text_0", "target": "text_0"}],
+    }
+    body = client.post("/workflows/validate", json=payload).json()
+
+    codes = [e["code"] for e in body["errors"]]
+    assert "self_edge" in codes
+    assert "unknown_edge_source" not in codes
+    assert "unknown_edge_target" not in codes

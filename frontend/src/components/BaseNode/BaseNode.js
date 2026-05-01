@@ -9,6 +9,9 @@ import {
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   Plus,
+  CheckCircle,
+  XCircle,
+  Loader,
 } from "lucide-react";
 
 /**
@@ -336,34 +339,47 @@ export const BaseNode = ({ id, data, config }) => {
       )}
 
       {/* Render fields */}
-      {config.fields && config.fields.length > 0 && (
-        <div className="space-y-3">
-          {config.fields.map((field) => (
-            <div key={field.name} className="space-y-1">
-              <div className="flex justify-between items-center gap-2 ">
-                <label
-                  htmlFor={`field-${field.name}`}
-                  className="block text-xs font-medium text-gray-700"
-                >
-                  {field.label}
-                </label>
+      {config.fields && config.fields.length > 0 && (() => {
+        const visibleFields = config.fields.filter(field => {
+          if (!field.showWhen) return true;
+          // Fall back to the condition field's defaultValue if node data hasn't stored it yet
+          const condFieldConfig = config.fields.find(f => f.name === field.showWhen.field);
+          const condValue = data[field.showWhen.field] ?? condFieldConfig?.defaultValue;
+          return condValue === field.showWhen.value;
+        });
+        if (visibleFields.length === 0) return null;
+        return (
+          <div className="space-y-3">
+            {visibleFields.map((field) => (
+              <div key={field.name} className="space-y-1">
+                {!field.hideLabel && (
+                  <div className="flex justify-between items-center gap-2 ">
+                    <label
+                      htmlFor={`field-${field.name}`}
+                      className="block text-xs font-medium text-gray-700"
+                    >
+                      {field.label}
+                    </label>
 
-                <div className="py-0.5 px-1.5 bg-blue-100 rounded-[3px] text-[0.65rem] capitalize">
-                  {field.type}
-                </div>
+                    <div className="py-0.5 px-1.5 bg-blue-100 rounded-[3px] text-[0.65rem] capitalize">
+                      {field.type}
+                    </div>
+                  </div>
+                )}
+
+                <FieldRenderer
+                  field={field}
+                  value={data[field.name]}
+                  data={data}
+                  onChange={handleFieldChange}
+                  onBlur={handleFieldBlur}
+                  currentNodeId={id}
+                />
               </div>
-
-              <FieldRenderer
-                field={field}
-                value={data[field.name]}
-                onChange={handleFieldChange}
-                onBlur={handleFieldBlur}
-                currentNodeId={id}
-              />
-            </div>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>
+        );
+      })()}
 
       {/* Render single source handle */}
       {renderSourceHandle()}

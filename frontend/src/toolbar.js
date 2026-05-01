@@ -11,17 +11,26 @@ export const PipelineToolbar = () => {
     toggleTheme: state.toggleTheme,
   }));
 
-  // Get all node types from config registry
   const nodeTypes = [
-    { type: "input", label: "Input" },
-    { type: "output", label: "Output" },
-    { type: "llm", label: "LLM" },
-    { type: "text", label: "Text" },
-    { type: "webSearch", label: "Web Search" },
-    { type: "api", label: "API" },
-    { type: "time", label: "Time" },
-    { type: "wait", label: "Wait" },
+    // Core I/O
+    { type: "input",             label: "Input" },
+    { type: "output",            label: "Output" },
+    // AI
+    { type: "llm",               label: "LLM" },
+    // Data / text
+    { type: "text",              label: "Text" },
+    { type: "fileLoader",        label: "File Loader" },
+    // Web
+    { type: "webSearch",         label: "Web Search" },
+    { type: "urlScraper",        label: "URL Scraper" },
+    { type: "api",               label: "API" },
     { type: "youtubeTranscript", label: "YouTube" },
+    // Utilities
+    { type: "time",              label: "Time" },
+    { type: "wait",              label: "Wait" },
+    // Advanced / scaffolds
+    { type: "codeExecution",     label: "Code" },
+    { type: "workflow",          label: "Workflow" },
   ];
 
   return (

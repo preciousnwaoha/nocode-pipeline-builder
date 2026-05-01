@@ -110,7 +110,7 @@ export const PipelineUI = () => {
     }, []);
 
     return (
-        <div ref={reactFlowWrapper} className="w-full h-[calc(100vh-200px)] transition-colors" style={{ backgroundColor: bgColor }}>
+        <div ref={reactFlowWrapper} className="flex-1 min-w-0 h-full transition-colors" style={{ backgroundColor: bgColor }}>
             <ReactFlow
                 nodes={nodes}
                 edges={edges}

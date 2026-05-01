@@ -182,7 +182,7 @@ NODE_SPECS: Dict[str, NodeSpec] = {
                 name="outputType",
                 field_type="enum",
                 required=True,
-                enum_values=("Text", "Image"),
+                enum_values=("Text", "Image", "File"),
             ),
         ],
         outputs=[],
@@ -190,44 +190,106 @@ NODE_SPECS: Dict[str, NodeSpec] = {
 
     # -------------------------------------------------------------------------
     # webSearch
+    # provider: optional enum — defaults to "exa"
+    # maxResults: optional int, 1-20 (Exa/Tavily/Brave all support up to 20)
+    # Provider-specific fields are optional str; validated by the provider at runtime.
     # -------------------------------------------------------------------------
     "webSearch": NodeSpec(
         type="webSearch",
         label="Web Search",
         fields=[
             NodeFieldSpec(name="query", field_type="str", required=True),
+            NodeFieldSpec(
+                name="provider",
+                field_type="enum",
+                required=False,
+                enum_values=("exa", "tavily", "brave"),
+            ),
+            NodeFieldSpec(
+                name="maxResults",
+                field_type="int",
+                required=False,
+                min_value=1,
+                max_value=20,
+            ),
+            # Exa-specific (all optional)
+            NodeFieldSpec(name="searchType", field_type="str", required=False),
+            NodeFieldSpec(name="category",   field_type="str", required=False),
+            # Tavily-specific (all optional)
+            NodeFieldSpec(name="searchDepth", field_type="str", required=False),
+            NodeFieldSpec(name="topic",       field_type="str", required=False),
+            # Brave-specific (all optional)
+            NodeFieldSpec(name="freshness",   field_type="str", required=False),
+            NodeFieldSpec(name="country",     field_type="str", required=False),
         ],
-        outputs=[OutputField(name="results")],
+        outputs=[
+            OutputField(name="results"),
+            OutputField(name="result_snippets"),
+            OutputField(name="result_urls"),
+        ],
     ),
 
     # -------------------------------------------------------------------------
     # api
-    # method enum mirrors frontend apiNode.config.js options
+    # method enum mirrors frontend apiNode.config.js options.
+    # The KV array fields (headers, queryParams, body, files) arrive as JSON
+    # arrays from the frontend; treated as "str" here since the schema
+    # validator only enforces presence and enum/url constraints.
     # -------------------------------------------------------------------------
     "api": NodeSpec(
         type="api",
         label="API",
         fields=[
-            NodeFieldSpec(name="url",    field_type="url",  required=True),
+            NodeFieldSpec(name="url", field_type="url", required=True),
             NodeFieldSpec(
                 name="method",
                 field_type="enum",
                 required=True,
                 enum_values=("GET", "POST", "PUT", "DELETE", "PATCH"),
             ),
-            NodeFieldSpec(name="headers", field_type="str", required=False),
-            NodeFieldSpec(name="body",    field_type="str", required=False),
+            NodeFieldSpec(name="headers",        field_type="str", required=False),
+            NodeFieldSpec(name="queryParams",    field_type="str", required=False),
+            NodeFieldSpec(name="body",           field_type="str", required=False),
+            NodeFieldSpec(name="bodyRaw",        field_type="str", required=False),
+            NodeFieldSpec(name="bodyRawContent", field_type="str", required=False),
+            NodeFieldSpec(name="files",          field_type="str", required=False),
         ],
-        outputs=[OutputField(name="response")],
+        outputs=[
+            OutputField(name="response"),
+            OutputField(name="status_code"),
+        ],
     ),
 
     # -------------------------------------------------------------------------
-    # time — all fields optional
+    # time
+    # All fields optional for backward compatibility with old nodes.
+    # mode: "now" (default) | "manual"
+    # manualTime: used only when mode=="manual"; validated by executor at runtime
     # -------------------------------------------------------------------------
     "time": NodeSpec(
         type="time",
         label="Time",
-        fields=[],
+        fields=[
+            NodeFieldSpec(
+                name="timezone",
+                field_type="enum",
+                required=False,
+                enum_values=("UTC", "EST", "PST", "CST", "MST", "GMT", "CET", "JST", "IST"),
+            ),
+            NodeFieldSpec(
+                name="format",
+                field_type="enum",
+                required=False,
+                enum_values=("MM/DD/YYYY", "DD/MM/YYYY", "YYYY-MM-DD", "timestamp", "ISO", "human"),
+            ),
+            NodeFieldSpec(
+                name="mode",
+                field_type="enum",
+                required=False,
+                enum_values=("now", "manual"),
+            ),
+            NodeFieldSpec(name="manualTime", field_type="str", required=False),
+        ],
         outputs=[OutputField(name="now")],
     ),
 
@@ -261,6 +323,95 @@ NODE_SPECS: Dict[str, NodeSpec] = {
             NodeFieldSpec(name="url", field_type="url", required=True),
         ],
         outputs=[OutputField(name="transcript")],
+    ),
+
+    # -------------------------------------------------------------------------
+    # fileLoader — scaffold
+    # sourceMode required: "upload" (FileField composite) | "filename" (text input)
+    # Sub-keys written by the FileField component are optional str fields.
+    # -------------------------------------------------------------------------
+    "fileLoader": NodeSpec(
+        type="fileLoader",
+        label="File Loader",
+        fields=[
+            NodeFieldSpec(
+                name="sourceMode",
+                field_type="enum",
+                required=True,
+                enum_values=("upload", "filename"),
+            ),
+            NodeFieldSpec(name="fileInputMode",  field_type="str", required=False),
+            NodeFieldSpec(name="fileVariable",   field_type="str", required=False),
+            NodeFieldSpec(name="file_name",      field_type="str", required=False),
+            NodeFieldSpec(name="fileNameInput",  field_type="str", required=False),
+            NodeFieldSpec(name="processAsText",  field_type="str", required=False),
+        ],
+        outputs=[
+            OutputField(name="file"),
+            OutputField(name="processed_text"),
+            OutputField(name="filename"),
+        ],
+    ),
+
+    # -------------------------------------------------------------------------
+    # urlScraper — partially implemented (single-page only)
+    # scrapeSubpages / useProxy / maxPages are optional and executor-validated
+    # -------------------------------------------------------------------------
+    "urlScraper": NodeSpec(
+        type="urlScraper",
+        label="URL Scraper",
+        fields=[
+            NodeFieldSpec(name="url", field_type="url", required=True),
+            NodeFieldSpec(
+                name="maxPages",
+                field_type="int",
+                required=False,
+                min_value=1,
+                max_value=20,
+            ),
+        ],
+        outputs=[
+            OutputField(name="text"),
+            OutputField(name="pages"),
+        ],
+    ),
+
+    # -------------------------------------------------------------------------
+    # codeExecution — scaffold only; execution disabled until sandbox exists
+    # -------------------------------------------------------------------------
+    "codeExecution": NodeSpec(
+        type="codeExecution",
+        label="Code Execution",
+        fields=[
+            NodeFieldSpec(
+                name="language",
+                field_type="enum",
+                required=True,
+                enum_values=("python", "javascript", "bash"),
+            ),
+            NodeFieldSpec(name="code", field_type="str", required=True),
+            NodeFieldSpec(name="input", field_type="str", required=False),
+        ],
+        outputs=[
+            OutputField(name="stdout"),
+            OutputField(name="stderr"),
+            OutputField(name="result"),
+            OutputField(name="exit_code"),
+        ],
+    ),
+
+    # -------------------------------------------------------------------------
+    # workflow — scaffold only; requires workflow persistence layer
+    # -------------------------------------------------------------------------
+    "workflow": NodeSpec(
+        type="workflow",
+        label="Workflow",
+        fields=[
+            NodeFieldSpec(name="workflowId", field_type="str", required=True),
+        ],
+        outputs=[
+            OutputField(name="output"),
+        ],
     ),
 }
 

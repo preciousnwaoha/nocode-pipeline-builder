@@ -3,56 +3,56 @@ import { Globe } from 'lucide-react';
 export const apiNodeConfig = {
   type: 'api',
   label: 'API',
-  description: 'Make HTTP requests to external APIs',
+  description: 'Make an HTTP request to any URL',
   icon: Globe,
 
   style: {
-    width: 240,
+    width: 320,
     height: 'auto',
   },
 
   fields: [
     {
-      type: 'text',
-      name: 'url',
-      label: 'URL',
-      defaultValue: '',
-      desc: 'API endpoint URL (supports variables)',
-    },
-    {
       type: 'dropdown',
       name: 'method',
       label: 'Method',
       defaultValue: 'GET',
-      desc: 'HTTP method',
       options: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
     },
     {
       type: 'text',
-      name: 'body',
-      label: 'Body',
+      name: 'url',
+      label: 'URL',
       defaultValue: '',
-      desc: 'Request body (JSON, supports variables)',
+      desc: 'Request URL (supports variables)',
+      minRows: 1,
+      maxRows: 2,
     },
+    // apiTabs renders without a label row (hideLabel: true)
     {
-      type: 'text',
-      name: 'headers',
-      label: 'Headers',
+      type: 'apiTabs',
+      name: 'requestConfig',
+      label: '',
       defaultValue: '',
-      desc: 'Request headers (JSON, supports variables)',
-    }
+      hideLabel: true,
+    },
   ],
 
   outputFields: [
     {
       label: 'response',
       type: 'text',
-      desc: 'API response',
-    }
+      desc: 'Response body (JSON pretty-printed if applicable)',
+    },
+    {
+      label: 'status_code',
+      type: 'text',
+      desc: 'HTTP status code (e.g. "200")',
+    },
   ],
 
   handles: {
-    targets: [], // Dynamic based on variables used
-    sources: [] // Dynamic based on outputFields
-  }
+    targets: [],
+    sources: [],
+  },
 };
