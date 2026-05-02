@@ -1,9 +1,13 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.files import router as files_router
 from app.api.routes.health import router as health_router
+from app.api.routes.runs import router as runs_router
 from app.api.routes.workflows import router as workflows_router
+from app.db.engine import init_db
 from app.domain.nodes.executors.api import ApiExecutor
 from app.domain.nodes.executors.codeexecution import CodeExecutionExecutor
 from app.domain.nodes.executors.fileloader import FileLoaderExecutor
@@ -37,7 +41,14 @@ default_registry.register("codeExecution", CodeExecutionExecutor())
 default_registry.register("workflow",      WorkflowNodeExecutor())
 # Not yet implemented: youtubeTranscript
 
-app = FastAPI(title="No-Code AI Pipeline Builder")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await init_db()
+    yield
+
+
+app = FastAPI(title="No-Code AI Pipeline Builder", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -56,3 +67,4 @@ def read_root():
 app.include_router(health_router)
 app.include_router(files_router)
 app.include_router(workflows_router)
+app.include_router(runs_router)

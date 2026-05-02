@@ -3,24 +3,22 @@ import { GitBranch } from 'lucide-react';
 export const workflowNodeConfig = {
   type: 'workflow',
   label: 'Workflow',
-  // Note: requires saved workflow storage before this node can execute.
-  // See backend/docs/node-contracts.md for the persistence roadmap.
-  description: 'Run a saved workflow as a sub-workflow (requires persistence layer)',
+  description: 'Run a saved workflow as a sub-workflow',
   icon: GitBranch,
 
   style: {
-    width: 240,
+    width: 260,
     height: 'auto',
   },
 
   fields: [
     {
-      type: 'text',
+      type: 'workflowPicker',
       name: 'workflowId',
-      label: 'Workflow ID',
+      label: 'Workflow',
       defaultValue: '',
-      desc: 'ID of the saved workflow to run',
-    }
+      desc: 'Select a saved workflow to run',
+    },
   ],
 
   outputFields: [

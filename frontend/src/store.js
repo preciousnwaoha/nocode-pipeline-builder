@@ -4,6 +4,8 @@ import { applyNodeChanges, applyEdgeChanges, MarkerType } from "reactflow";
 import { extractVariables } from "./utils/variableExtractor";
 import { nodeConfigs } from "./nodeConfigs";
 
+const BACKEND = 'http://localhost:8000';
+
 export const useStore = create((set, get) => ({
   // Theme state with localStorage persistence
   theme:
@@ -24,6 +26,84 @@ export const useStore = create((set, get) => ({
 
   nodes: [],
   edges: [],
+
+  // ---------------------------------------------------------------------------
+  // Saved workflow identity
+  // ---------------------------------------------------------------------------
+  currentWorkflowId: null,    // null = unsaved
+  currentWorkflowName: 'Untitled Workflow',
+
+  setWorkflowName: (name) => set({ currentWorkflowName: name }),
+
+  newWorkflow: () => set({
+    nodes: [],
+    edges: [],
+    currentWorkflowId: null,
+    currentWorkflowName: 'Untitled Workflow',
+    runStatus: 'idle',
+    nodeRunResults: {},
+    runError: null,
+    finalOutputs: {},
+    runId: null,
+  }),
+
+  saveWorkflow: async () => {
+    const { nodes, edges, currentWorkflowId, currentWorkflowName } = get();
+    const definition = {
+      nodes: nodes.map(n => ({ id: n.id, type: n.type, data: n.data })),
+      edges: edges.map(e => ({ source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle })),
+    };
+    const body = { name: currentWorkflowName, definition };
+
+    const url = currentWorkflowId
+      ? `${BACKEND}/workflows/${currentWorkflowId}`
+      : `${BACKEND}/workflows`;
+    const method = currentWorkflowId ? 'PUT' : 'POST';
+
+    const resp = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!resp.ok) throw new Error(`Save failed: HTTP ${resp.status}`);
+    const saved = await resp.json();
+    set({ currentWorkflowId: saved.id, currentWorkflowName: saved.name });
+    return saved;
+  },
+
+  loadWorkflow: (record) => {
+    // record: { id, name, definition: { nodes, edges } }
+    const nodes = (record.definition?.nodes || []).map(n => ({
+      id: n.id,
+      type: n.type || n.data?.nodeType || 'default',
+      position: n.position || { x: 100, y: 100 },
+      data: n.data || {},
+    }));
+    const edgesRaw = record.definition?.edges || [];
+    const { MarkerType } = require('reactflow');
+    const edges = edgesRaw.map(e => ({
+      id: `${e.source}->${e.target}`,
+      source: e.source,
+      target: e.target,
+      sourceHandle: e.sourceHandle,
+      targetHandle: e.targetHandle,
+      type: 'customEdge',
+      animated: true,
+      markerEnd: { type: MarkerType.Arrow, height: '20px', width: '20px' },
+      data: { isPending: false },
+    }));
+    set({
+      nodes,
+      edges,
+      currentWorkflowId: record.id,
+      currentWorkflowName: record.name,
+      runStatus: 'idle',
+      nodeRunResults: {},
+      runError: null,
+      finalOutputs: {},
+      runId: null,
+    });
+  },
 
   // ---------------------------------------------------------------------------
   // Workflow execution state

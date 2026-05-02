@@ -107,8 +107,10 @@ class ExecutionEngine:
         self,
         workflow: WorkflowDefinition,
         run_id: Optional[str] = None,
+        workflow_stack: Optional[frozenset] = None,
     ) -> ExecutionResult:
         run_id = run_id or str(uuid.uuid4())
+        _stack = workflow_stack or frozenset()
 
         # Validate first — do not run an invalid workflow
         validation = validate_workflow(workflow)
@@ -154,6 +156,7 @@ class ExecutionEngine:
                 node_type=node_type,
                 config=dict(node.data),
                 resolved_inputs=resolved,
+                workflow_stack=_stack,
             )
 
             try:
