@@ -16,6 +16,63 @@ from typing import Any, Dict, List, Optional, Literal
 from pydantic import BaseModel, Field, ConfigDict
 
 
+# ---------------------------------------------------------------------------
+# Workflow CRUD request/response schemas
+# ---------------------------------------------------------------------------
+
+class WorkflowSaveRequest(BaseModel):
+    name: str
+    description: Optional[str] = None
+    definition: "WorkflowDefinition"
+
+
+class WorkflowUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    definition: Optional["WorkflowDefinition"] = None
+
+
+class WorkflowListItem(BaseModel):
+    id: str
+    name: str
+    description: Optional[str] = None
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Run history schemas
+# ---------------------------------------------------------------------------
+
+class NodeRunRecord(BaseModel):
+    node_id: str
+    node_type: str
+    status: str
+    outputs: Dict[str, Any] = Field(default_factory=dict)
+    error: Optional[str] = None
+
+
+class RunRecord(BaseModel):
+    id: str
+    workflow_id: Optional[str] = None
+    status: str
+    error: Optional[str] = None
+    started_at: Optional[str] = None
+    completed_at: Optional[str] = None
+    final_outputs: Dict[str, Any] = Field(default_factory=dict)
+    node_runs: List[NodeRunRecord] = Field(default_factory=list)
+
+
+class RunListItem(BaseModel):
+    id: str
+    workflow_id: Optional[str] = None
+    workflow_name: Optional[str] = None
+    status: str
+    error: Optional[str] = None
+    started_at: Optional[str] = None
+    completed_at: Optional[str] = None
+
+
 class Edge(BaseModel):
     source: str
     target: str

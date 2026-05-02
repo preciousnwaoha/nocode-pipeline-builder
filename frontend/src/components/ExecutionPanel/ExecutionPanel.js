@@ -8,9 +8,9 @@
 //   ├─ Run button ───────────────────────────────┤
 //   └────────────────────────────────────────────┘
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useStore } from '../../store';
-import { Play, Loader, CheckCircle, XCircle, FileText, Upload, Download, Image as ImageIcon, File, List } from 'lucide-react';
+import { Play, Loader, CheckCircle, XCircle, FileText, Upload, Download, Image as ImageIcon, File, List, Clock, ChevronRight } from 'lucide-react';
 
 const BACKEND = 'http://localhost:8000';
 
@@ -334,20 +334,124 @@ const OutputsSection = ({ runStatus, runError, finalOutputs, nodeRunResults, out
 };
 
 // ---------------------------------------------------------------------------
+// Run history section
+// ---------------------------------------------------------------------------
+
+const statusIcon = {
+  success: <CheckCircle size={12} className="text-green-500 flex-shrink-0" />,
+  error:   <XCircle size={12}    className="text-red-500 flex-shrink-0" />,
+  running: <Loader size={12}     className="text-blue-500 animate-spin flex-shrink-0" />,
+};
+
+const HistorySection = ({ currentRunId }) => {
+  const [runs, setRuns]           = useState([]);
+  const [loading, setLoading]     = useState(true);
+  const [selected, setSelected]   = useState(null);
+  const [detail, setDetail]       = useState(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+
+  const fetchRuns = () => {
+    setLoading(true);
+    fetch(`${BACKEND}/runs?limit=30`)
+      .then(r => r.json())
+      .then(data => { setRuns(Array.isArray(data) ? data : []); setLoading(false); })
+      .catch(() => setLoading(false));
+  };
+
+  useEffect(() => { fetchRuns(); }, [currentRunId]);
+
+  const handleSelect = async (run) => {
+    if (selected?.id === run.id) { setSelected(null); setDetail(null); return; }
+    setSelected(run);
+    setLoadingDetail(true);
+    try {
+      const r = await fetch(`${BACKEND}/runs/${run.id}`);
+      setDetail(await r.json());
+    } finally {
+      setLoadingDetail(false);
+    }
+  };
+
+  if (loading) return <p className="text-xs text-gray-400 dark:text-gray-500 italic">Loading history…</p>;
+  if (runs.length === 0) return <p className="text-xs text-gray-400 dark:text-gray-500 italic">No runs yet — click Run Pipeline to start.</p>;
+
+  return (
+    <div className="space-y-1">
+      {runs.map(run => (
+        <div key={run.id}>
+          <button
+            onClick={() => handleSelect(run)}
+            className={[
+              'w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left transition-colors',
+              selected?.id === run.id
+                ? 'bg-slate-100 dark:bg-gray-800'
+                : 'hover:bg-slate-50 dark:hover:bg-gray-800/50',
+            ].join(' ')}
+          >
+            {statusIcon[run.status] ?? statusIcon.error}
+            <div className="flex-1 min-w-0">
+              <p className="text-[0.65rem] font-mono text-gray-600 dark:text-gray-300 truncate">
+                {run.workflow_name || run.id.slice(0, 12) + '…'}
+              </p>
+              <p className="text-[0.6rem] text-gray-400 dark:text-gray-500">
+                {run.started_at ? new Date(run.started_at).toLocaleString() : '—'}
+              </p>
+            </div>
+            <ChevronRight
+              size={12}
+              className={['text-slate-300 dark:text-slate-600 transition-transform flex-shrink-0',
+                selected?.id === run.id ? 'rotate-90' : ''].join(' ')}
+            />
+          </button>
+
+          {/* Expanded detail */}
+          {selected?.id === run.id && (
+            <div className="ml-5 mt-1 mb-2 space-y-1.5 border-l-2 border-slate-200 dark:border-border pl-3">
+              {loadingDetail ? (
+                <p className="text-[0.6rem] text-gray-400 dark:text-gray-500">Loading…</p>
+              ) : detail ? (
+                <>
+                  {detail.error && (
+                    <p className="text-[0.65rem] text-red-500 dark:text-red-400 font-mono break-all">{detail.error}</p>
+                  )}
+                  {(detail.node_runs || []).map(nr => (
+                    <div key={nr.node_id} className="flex items-start gap-1.5">
+                      {statusIcon[nr.status] ?? statusIcon.error}
+                      <div>
+                        <p className="text-[0.6rem] font-mono text-gray-700 dark:text-gray-300">{nr.node_id}</p>
+                        {nr.error && (
+                          <p className="text-[0.55rem] text-red-500 dark:text-red-400 font-mono break-all">{nr.error}</p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </>
+              ) : null}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
 // Panel root
 // ---------------------------------------------------------------------------
 
 export const ExecutionPanel = () => {
-    const nodes          = useStore(s => s.nodes);
-    const edges          = useStore(s => s.edges);
-    const runStatus      = useStore(s => s.runStatus);
-    const runError       = useStore(s => s.runError);
-    const finalOutputs   = useStore(s => s.finalOutputs);
-    const nodeRunResults = useStore(s => s.nodeRunResults);
-    const setRunning     = useStore(s => s.setRunning);
-    const setRunComplete = useStore(s => s.setRunComplete);
-    const setRunFailed   = useStore(s => s.setRunFailed);
-    const updateNodeField = useStore(s => s.updateNodeField);
+    const nodes               = useStore(s => s.nodes);
+    const edges               = useStore(s => s.edges);
+    const runStatus           = useStore(s => s.runStatus);
+    const runError            = useStore(s => s.runError);
+    const finalOutputs        = useStore(s => s.finalOutputs);
+    const nodeRunResults      = useStore(s => s.nodeRunResults);
+    const runId               = useStore(s => s.runId);
+    const currentWorkflowId   = useStore(s => s.currentWorkflowId);
+    const setRunning          = useStore(s => s.setRunning);
+    const setRunComplete      = useStore(s => s.setRunComplete);
+    const setRunFailed        = useStore(s => s.setRunFailed);
+    const updateNodeField     = useStore(s => s.updateNodeField);
 
     const [activeTab, setActiveTab] = useState('all');
 
@@ -372,9 +476,13 @@ export const ExecutionPanel = () => {
             })),
         };
 
+        const runUrl = currentWorkflowId
+            ? `${BACKEND}/workflows/run?workflow_id=${encodeURIComponent(currentWorkflowId)}`
+            : `${BACKEND}/workflows/run`;
+
         let result;
         try {
-            const response = await fetch(`${BACKEND}/workflows/run`, {
+            const response = await fetch(runUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
@@ -409,10 +517,12 @@ export const ExecutionPanel = () => {
         { id: 'all',     label: 'All' },
         { id: 'inputs',  label: `Inputs${inputNodes.length ? ` (${inputNodes.length})` : ''}` },
         { id: 'outputs', label: `Outputs${outputNodes.length ? ` (${outputNodes.length})` : ''}` },
+        { id: 'history', label: 'History' },
     ];
 
     const showInputs  = activeTab === 'all' || activeTab === 'inputs';
     const showOutputs = activeTab === 'all' || activeTab === 'outputs';
+    const showHistory = activeTab === 'history';
 
     return (
         <div className="w-72 flex-shrink-0 border-l border-slate-200 dark:border-border bg-white dark:bg-surface flex flex-col overflow-hidden">
@@ -481,6 +591,16 @@ export const ExecutionPanel = () => {
                             nodeRunResults={nodeRunResults}
                             outputNodes={outputNodes}
                         />
+                    </div>
+                )}
+
+                {/* ── History ── */}
+                {showHistory && (
+                    <div className="px-4 py-4">
+                        <h3 className="text-[0.65rem] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-3">
+                            Run History
+                        </h3>
+                        <HistorySection currentRunId={runId} />
                     </div>
                 )}
             </div>

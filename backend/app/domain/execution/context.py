@@ -19,12 +19,15 @@ class NodeExecutionContext:
     config          — the raw node.data dict as the user configured it
     resolved_inputs — same dict but with all {{ var }} references substituted
                       with the actual runtime values from upstream outputs
+    workflow_stack  — frozenset of workflow IDs already executing in this call
+                      chain; used by WorkflowNodeExecutor to detect recursion
     """
     run_id: str
     node_id: str
     node_type: str
     config: Dict[str, Any]
     resolved_inputs: Dict[str, Any]
+    workflow_stack: frozenset = field(default_factory=frozenset)
 
 
 @dataclass

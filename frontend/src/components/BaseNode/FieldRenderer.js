@@ -10,6 +10,7 @@ import DatetimeInput from '../fields/DatetimeInput';
 import FileField from '../fields/FileField';
 import ApiTabsField from '../fields/ApiTabsField';
 import KeyValueField from '../fields/KeyValueField';
+import WorkflowPickerField from '../fields/WorkflowPickerField';
 
 /**
  * Renders different field types based on field configuration
@@ -97,6 +98,14 @@ export const FieldRenderer = ({ field, value, data, onChange, onBlur, currentNod
           data={data}
           onChange={onChange}
           currentNodeId={currentNodeId}
+        />
+      );
+
+    case 'workflowPicker':
+      return (
+        <WorkflowPickerField
+          value={value ?? field.defaultValue ?? ''}
+          onChange={handleChange}
         />
       );
 
