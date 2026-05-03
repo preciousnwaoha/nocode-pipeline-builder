@@ -9,12 +9,16 @@ Flow:
        b. Look up the node's executor in the registry
        c. Call executor.execute(ctx) and collect outputs
   4. Return an ExecutionResult with per-node results and final outputs
+
+run_streaming() is the streaming variant — an async generator that yields
+SSE-ready event dicts as execution progresses. For LLM nodes, individual
+token chunks are yielded as `llm_token` events.
 """
 from __future__ import annotations
 
 import uuid
 from collections import defaultdict, deque
-from typing import Any, Dict, List, Optional
+from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from app.domain.execution.context import ExecutionResult, NodeExecutionContext, NodeResult
 from app.domain.nodes.registry import ExecutorRegistry
@@ -186,3 +190,119 @@ class ExecutionEngine:
             node_results=node_results,
             final_outputs=final_outputs,
         )
+
+    async def run_streaming(
+        self,
+        workflow: WorkflowDefinition,
+        run_id: Optional[str] = None,
+    ) -> AsyncGenerator[Dict[str, Any], None]:
+        """
+        Streaming execution — async generator of SSE event dicts.
+
+        Event types:
+          run_started    → {type, run_id}
+          node_started   → {type, node_id, node_type}
+          llm_token      → {type, node_id, token}
+          node_completed → {type, node_id, outputs, token_usage, cost_estimate, model, provider}
+          node_failed    → {type, node_id, error}
+          run_completed  → {type, run_id, final_outputs, node_results}
+          run_failed     → {type, run_id, error, node_results}
+
+        node_results in run_completed/run_failed is a list of NodeResult-like dicts
+        so the route can persist the run to the DB.
+        """
+        run_id = run_id or str(uuid.uuid4())
+
+        validation = validate_workflow(workflow)
+        if not validation.is_valid:
+            messages = [e.message for e in validation.errors]
+            err = f"Validation failed: {messages}"
+            yield {"type": "run_failed", "run_id": run_id, "error": err, "node_results": []}
+            return
+
+        yield {"type": "run_started", "run_id": run_id}
+
+        node_map = {n.id: n for n in workflow.nodes}
+        order = _build_execution_order(workflow)
+        node_outputs: Dict[str, Dict[str, Any]] = {}
+        node_results: List[Dict[str, Any]] = []  # serialisable for persistence
+
+        for node_id in order:
+            node = node_map[node_id]
+            node_type = get_node_runtime_type(node)
+
+            executor = self._registry.get(node_type)
+            if executor is None:
+                err = (
+                    f"No executor registered for node type '{node_type}'. "
+                    f"Registered types: {self._registry.registered_types()}"
+                )
+                node_results.append({"node_id": node_id, "outputs": {}, "error": err})
+                yield {"type": "node_failed", "node_id": node_id, "error": err}
+                yield {"type": "run_failed", "run_id": run_id, "error": err, "node_results": node_results}
+                return
+
+            yield {"type": "node_started", "node_id": node_id, "node_type": node_type}
+
+            resolved = _resolve_variables(dict(node.data), node_outputs)
+            ctx = NodeExecutionContext(
+                run_id=run_id,
+                node_id=node_id,
+                node_type=node_type,
+                config=dict(node.data),
+                resolved_inputs=resolved,
+            )
+
+            try:
+                outputs: Dict[str, Any] = {}
+                async for event in executor.stream_execute(ctx):
+                    if event["type"] == "token":
+                        yield {"type": "llm_token", "node_id": node_id, "token": event["token"]}
+                    elif event["type"] == "done":
+                        outputs = event["outputs"]
+
+                node_outputs[node_id] = outputs
+
+                # Extract metadata for the event (mirroring run repository logic)
+                outputs_copy = dict(outputs)
+                meta_model    = outputs_copy.pop("_meta_model",    None)
+                meta_provider = outputs_copy.pop("_meta_provider", None)
+                input_tok     = outputs_copy.pop("usage_input_tokens",  None)
+                output_tok    = outputs_copy.pop("usage_output_tokens", None)
+                cost          = outputs_copy.pop("cost_estimate",       None)
+                token_usage   = (
+                    {"input_tokens": input_tok, "output_tokens": output_tok,
+                     "total_tokens": (input_tok or 0) + (output_tok or 0)}
+                    if input_tok is not None else None
+                )
+
+                node_results.append({"node_id": node_id, "outputs": outputs, "error": None})
+                yield {
+                    "type":         "node_completed",
+                    "node_id":      node_id,
+                    "outputs":      outputs_copy,
+                    "token_usage":  token_usage,
+                    "cost_estimate": cost,
+                    "model":        meta_model,
+                    "provider":     meta_provider,
+                }
+
+            except Exception as exc:
+                err = str(exc)
+                node_results.append({"node_id": node_id, "outputs": {}, "error": err})
+                yield {"type": "node_failed",  "node_id": node_id, "error": err}
+                yield {"type": "run_failed", "run_id": run_id, "error": f"Node '{node_id}' raised: {exc}", "node_results": node_results}
+                return
+
+        final_outputs: Dict[str, Any] = {
+            node.id: node_outputs.get(node.id, {})
+            for node in workflow.nodes
+            if get_node_runtime_type(node) == "output"
+        }
+
+        yield {
+            "type":          "run_completed",
+            "run_id":        run_id,
+            "final_outputs": final_outputs,
+            "node_results":  node_results,
+        }

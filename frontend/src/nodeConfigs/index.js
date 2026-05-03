@@ -12,6 +12,9 @@ import { fileLoaderNodeConfig }     from './fileLoaderNode.config';
 import { urlScraperNodeConfig }     from './urlScraperNode.config';
 import { codeExecutionNodeConfig }  from './codeExecutionNode.config';
 import { workflowNodeConfig }       from './workflowNode.config';
+import { textSplitterNodeConfig }   from './textSplitterNode.config';
+import { vectorUpsertNodeConfig }   from './vectorUpsertNode.config';
+import { vectorRetrieveNodeConfig } from './vectorRetrieveNode.config';
 
 /**
  * Central registry of all node configurations.
@@ -34,6 +37,11 @@ export const nodeConfigs = {
   urlScraper:         urlScraperNodeConfig,
   api:                apiNodeConfig,
   youtubeTranscript:  youtubeTranscriptNodeConfig,
+
+  // Knowledge / RAG
+  textSplitter:       textSplitterNodeConfig,
+  vectorUpsert:       vectorUpsertNodeConfig,
+  vectorRetrieve:     vectorRetrieveNodeConfig,
 
   // Utilities
   time:               timeNodeConfig,

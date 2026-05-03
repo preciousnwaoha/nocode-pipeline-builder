@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.files import router as files_router
 from app.api.routes.health import router as health_router
+from app.api.routes.knowledge_bases import router as knowledge_bases_router
 from app.api.routes.runs import router as runs_router
 from app.api.routes.workflows import router as workflows_router
 from app.db.engine import init_db
@@ -19,6 +20,9 @@ from app.domain.nodes.executors.time import TimeExecutor
 from app.domain.nodes.executors.urlscraper import UrlScraperExecutor
 from app.domain.nodes.executors.wait import WaitExecutor
 from app.domain.nodes.executors.websearch import WebSearchExecutor
+from app.domain.nodes.executors.text_splitter import TextSplitterExecutor
+from app.domain.nodes.executors.vector_upsert import VectorUpsertExecutor
+from app.domain.nodes.executors.vector_retrieve import VectorRetrieveExecutor
 from app.domain.nodes.executors.workflownode import WorkflowNodeExecutor
 from app.domain.nodes.registry import default_registry
 
@@ -37,8 +41,11 @@ default_registry.register("webSearch",     WebSearchExecutor())
 default_registry.register("api",           ApiExecutor())
 default_registry.register("fileLoader",    FileLoaderExecutor())
 default_registry.register("urlScraper",    UrlScraperExecutor())
-default_registry.register("codeExecution", CodeExecutionExecutor())
-default_registry.register("workflow",      WorkflowNodeExecutor())
+default_registry.register("codeExecution",  CodeExecutionExecutor())
+default_registry.register("workflow",       WorkflowNodeExecutor())
+default_registry.register("textSplitter",   TextSplitterExecutor())
+default_registry.register("vectorUpsert",   VectorUpsertExecutor())
+default_registry.register("vectorRetrieve", VectorRetrieveExecutor())
 # Not yet implemented: youtubeTranscript
 
 
@@ -68,3 +75,4 @@ app.include_router(health_router)
 app.include_router(files_router)
 app.include_router(workflows_router)
 app.include_router(runs_router)
+app.include_router(knowledge_bases_router)

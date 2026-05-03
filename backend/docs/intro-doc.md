@@ -169,6 +169,21 @@ This separation means users can rename, fork, and version workflows independentl
 the graph structure. It also means run history (which is always keyed to a `workflow_id`)
 requires a saved WorkflowRecord to exist first.
 
+**Saved vs published state**
+
+A saved workflow is the user's private working copy. Every save overwrites the same
+WorkflowRecord. A future *published snapshot* will be a separate, explicitly promoted
+version of the definition — one that other users can view or run. Editing a saved workflow
+never affects the published snapshot until the user chooses to publish. Concretely:
+
+* The `WorkflowRecord` table holds the owner's latest working definition only.
+* A future `PublishedWorkflow` (or `SharedWorkflow`) table will hold immutable snapshots
+  keyed by a publish event, not by save events.
+* Run history is always tied to the `workflow_id` (the working record), not to any
+  specific published snapshot.
+
+This means the "Save" action is always safe — it is a private draft operation.
+
 Each node in the graph has a type, configuration fields, and a defined output shape.
 
 Node categories include:

@@ -348,35 +348,57 @@ export const BaseNode = ({ id, data, config }) => {
           return condValue === field.showWhen.value;
         });
         if (visibleFields.length === 0) return null;
+        // Group consecutive halfWidth fields into pairs for side-by-side rendering
+        const fieldRows = [];
+        let fi = 0;
+        while (fi < visibleFields.length) {
+          if (visibleFields[fi].halfWidth && visibleFields[fi + 1]?.halfWidth) {
+            fieldRows.push([visibleFields[fi], visibleFields[fi + 1]]);
+            fi += 2;
+          } else {
+            fieldRows.push([visibleFields[fi]]);
+            fi += 1;
+          }
+        }
+
+        const renderFieldCell = (field, isPair) => (
+          <div key={field.name} className={`space-y-1${isPair ? ' flex-1 min-w-0' : ''}`}>
+            {!field.hideLabel && (
+              <div className="flex justify-between items-center gap-2">
+                <label
+                  htmlFor={`field-${field.name}`}
+                  className="block text-xs font-medium text-gray-700"
+                >
+                  {field.label}
+                </label>
+                <div className="py-0.5 px-1.5 bg-blue-100 rounded-[3px] text-[0.65rem] capitalize">
+                  {field.type}
+                </div>
+              </div>
+            )}
+            <FieldRenderer
+              field={field}
+              value={data[field.name]}
+              data={data}
+              onChange={handleFieldChange}
+              onBlur={handleFieldBlur}
+              currentNodeId={id}
+            />
+          </div>
+        );
+
         return (
           <div className="space-y-3">
-            {visibleFields.map((field) => (
-              <div key={field.name} className="space-y-1">
-                {!field.hideLabel && (
-                  <div className="flex justify-between items-center gap-2 ">
-                    <label
-                      htmlFor={`field-${field.name}`}
-                      className="block text-xs font-medium text-gray-700"
-                    >
-                      {field.label}
-                    </label>
-
-                    <div className="py-0.5 px-1.5 bg-blue-100 rounded-[3px] text-[0.65rem] capitalize">
-                      {field.type}
-                    </div>
-                  </div>
-                )}
-
-                <FieldRenderer
-                  field={field}
-                  value={data[field.name]}
-                  data={data}
-                  onChange={handleFieldChange}
-                  onBlur={handleFieldBlur}
-                  currentNodeId={id}
-                />
-              </div>
-            ))}
+            {fieldRows.map((row, rowIdx) => {
+              const isPair = row.length === 2;
+              return isPair ? (
+                <div key={rowIdx} className="flex gap-2">
+                  {row.map(field => renderFieldCell(field, true))}
+                </div>
+              ) : (
+                renderFieldCell(row[0], false)
+              );
+            })}
           </div>
         );
       })()}

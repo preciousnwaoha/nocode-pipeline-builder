@@ -6,6 +6,31 @@ import { nodeConfigs } from "./nodeConfigs";
 
 const BACKEND = 'http://localhost:8000';
 
+// ---------------------------------------------------------------------------
+// Auto-save — module-level debounce timer (not reactive state)
+// ---------------------------------------------------------------------------
+let _autoSaveTimer = null;
+
+const _scheduleAutoSave = (get, set) => {
+  if (_autoSaveTimer) clearTimeout(_autoSaveTimer);
+  set({ autoSaveStatus: 'pending' });
+  _autoSaveTimer = setTimeout(async () => {
+    const { currentWorkflowId, saveWorkflow } = get();
+    if (!currentWorkflowId) {
+      set({ autoSaveStatus: 'idle' });
+      return; // only auto-save workflows that have been manually saved at least once
+    }
+    set({ autoSaveStatus: 'saving' });
+    try {
+      await saveWorkflow();
+      set({ autoSaveStatus: 'saved' });
+      setTimeout(() => set({ autoSaveStatus: 'idle' }), 2000);
+    } catch {
+      set({ autoSaveStatus: 'idle' }); // silent — manual save shows errors
+    }
+  }, 1500);
+};
+
 export const useStore = create((set, get) => ({
   // Theme state with localStorage persistence
   theme:
@@ -32,26 +57,64 @@ export const useStore = create((set, get) => ({
   // ---------------------------------------------------------------------------
   currentWorkflowId: null,    // null = unsaved
   currentWorkflowName: 'Untitled Workflow',
+  autoSaveStatus: 'idle',     // 'idle' | 'pending' | 'saving' | 'saved'
 
   setWorkflowName: (name) => set({ currentWorkflowName: name }),
 
-  newWorkflow: () => set({
-    nodes: [],
-    edges: [],
-    currentWorkflowId: null,
-    currentWorkflowName: 'Untitled Workflow',
-    runStatus: 'idle',
-    nodeRunResults: {},
-    runError: null,
-    finalOutputs: {},
-    runId: null,
-  }),
+  newWorkflow: async () => {
+    // Pick a name that doesn't collide with existing saved workflows
+    let existingNames = [];
+    try {
+      const resp = await fetch(`${BACKEND}/workflows`);
+      if (resp.ok) existingNames = (await resp.json()).map(w => w.name);
+    } catch { /* network down — proceed with fallback */ }
+
+    const base = 'Untitled Workflow';
+    let name = base;
+    if (existingNames.includes(name)) {
+      let i = 1;
+      while (existingNames.includes(`${base} ${i}`)) i++;
+      name = `${base} ${i}`;
+    }
+
+    set({
+      nodes: [],
+      edges: [],
+      currentWorkflowId: null,
+      currentWorkflowName: name,
+      runStatus: 'idle',
+      nodeRunResults: {},
+      runError: null,
+      finalOutputs: {},
+      runId: null,
+    });
+  },
+
+  // Called once on app mount — loads the most recently updated workflow, if any
+  initWorkspace: async () => {
+    try {
+      const resp = await fetch(`${BACKEND}/workflows`);
+      if (!resp.ok) return;
+      const list = await resp.json();
+      if (!Array.isArray(list) || list.length === 0) return;
+
+      // Most recently updated first
+      const sorted = [...list].sort(
+        (a, b) => new Date(b.updated_at) - new Date(a.updated_at)
+      );
+      const latest = sorted[0];
+
+      const full = await fetch(`${BACKEND}/workflows/${latest.id}`);
+      if (!full.ok) return;
+      get().loadWorkflow(await full.json());
+    } catch { /* server not running yet — silently stay on blank canvas */ }
+  },
 
   saveWorkflow: async () => {
     const { nodes, edges, currentWorkflowId, currentWorkflowName } = get();
     const definition = {
-      nodes: nodes.map(n => ({ id: n.id, type: n.type, data: n.data })),
-      edges: edges.map(e => ({ source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle })),
+      nodes: nodes.map(n => ({ id: n.id, type: n.type, position: n.position, data: n.data })),
+      edges: edges.map(e => ({ id: e.id, source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle })),
     };
     const body = { name: currentWorkflowName, definition };
 
@@ -80,9 +143,8 @@ export const useStore = create((set, get) => ({
       data: n.data || {},
     }));
     const edgesRaw = record.definition?.edges || [];
-    const { MarkerType } = require('reactflow');
     const edges = edgesRaw.map(e => ({
-      id: `${e.source}->${e.target}`,
+      id: e.id || `${e.source}->${e.target}`,
       source: e.source,
       target: e.target,
       sourceHandle: e.sourceHandle,
@@ -177,12 +239,14 @@ export const useStore = create((set, get) => ({
     if (deletedNodes.length > 0) {
       get().syncEdgesWithVariables();
     }
+    _scheduleAutoSave(get, set);
   },
 
   onEdgesChange: (changes) => {
     set({
       edges: applyEdgeChanges(changes, get().edges),
     });
+    _scheduleAutoSave(get, set);
   },
 
   // Manual edge creation (drag from handle to handle) creates PENDING edge
@@ -223,6 +287,7 @@ export const useStore = create((set, get) => ({
       // Always sync edges after field changes (debounced)
       get().syncEdgesWithVariables();
     }
+    _scheduleAutoSave(get, set);
   },
 
   // Get dynamic output fields for a node (filters by `for` property if present)

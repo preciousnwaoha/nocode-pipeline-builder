@@ -10,6 +10,8 @@ class Settings(BaseSettings):
 
     openai_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
+    gemini_api_key: Optional[str] = None
+    openrouter_api_key: Optional[str] = None
     # Search providers (exa is default)
     exa_api_key: Optional[str] = None
     tavily_api_key: Optional[str] = None
@@ -23,6 +25,11 @@ class Settings(BaseSettings):
     max_text_extract_bytes: int = 1 * 1024 * 1024
     # Enable in production to resolve outbound HTTP hosts and reject private IPs.
     enforce_dns_egress_checks: bool = False
+    # Vector store — "chroma" (local default) | "pgvector" (production)
+    vector_store_type: str = "chroma"
+    chroma_persist_dir: str = "./chroma_db"
+    # Embedding providers — falls back to openai_api_key when not set
+    openai_embedding_key: Optional[str] = None
 
 
 settings = Settings()

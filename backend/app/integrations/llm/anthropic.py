@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from typing import AsyncGenerator
+
 from app.core.config import settings
 from app.integrations.llm.base import (
     BaseLLMProvider,
     LLMRequest,
     LLMResponse,
+    LLMStreamChunk,
     LLMUsage,
     ModelCapabilities,
     ModelConfig,
@@ -66,9 +69,8 @@ class AnthropicProvider(BaseLLMProvider):
             )
         return self._client
 
-    async def complete(self, request: LLMRequest) -> LLMResponse:
-        client = self._get_client()
-
+    def _build_kwargs(self, request: LLMRequest) -> dict:
+        """Shared kwargs builder for complete() and stream_complete()."""
         model_cfg = next(
             (m for m in self._config.models if m.display_name == request.model),
             None,
@@ -89,6 +91,11 @@ class AnthropicProvider(BaseLLMProvider):
         # Anthropic takes system as a top-level param, not inside messages.
         if request.system:
             kwargs["system"] = request.system
+        return kwargs
+
+    async def complete(self, request: LLMRequest) -> LLMResponse:
+        client = self._get_client()
+        kwargs = self._build_kwargs(request)
 
         try:
             message = await client.messages.create(**kwargs)
@@ -105,5 +112,29 @@ class AnthropicProvider(BaseLLMProvider):
             usage=LLMUsage(
                 input_tokens=message.usage.input_tokens,
                 output_tokens=message.usage.output_tokens,
+            ),
+        )
+
+    async def stream_complete(
+        self, request: LLMRequest
+    ) -> AsyncGenerator[LLMStreamChunk, None]:
+        client = self._get_client()
+        kwargs = self._build_kwargs(request)
+
+        try:
+            async with client.messages.stream(**kwargs) as stream:
+                async for text in stream.text_stream:
+                    if text:
+                        yield LLMStreamChunk(token=text)
+                final = await stream.get_final_message()
+        except Exception as exc:
+            raise RuntimeError(f"Anthropic stream failed: {exc}") from exc
+
+        yield LLMStreamChunk(
+            token="",
+            is_final=True,
+            usage=LLMUsage(
+                input_tokens=final.usage.input_tokens,
+                output_tokens=final.usage.output_tokens,
             ),
         )

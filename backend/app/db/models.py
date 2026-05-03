@@ -1,16 +1,17 @@
 """
 ORM models for workflow persistence.
 
-WorkflowModel  — a saved workflow (name + definition JSON)
-RunModel       — a record of one pipeline execution
-NodeRunModel   — per-node result within a run
+WorkflowModel      — a saved workflow (name + definition JSON)
+RunModel           — a record of one pipeline execution
+NodeRunModel       — per-node result within a run
+KnowledgeBaseModel — a named vector store collection (persistent RAG asset)
 """
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
 
@@ -81,5 +82,34 @@ class NodeRunModel(Base):
     status: Mapped[str] = mapped_column(String, nullable=False)  # success | error
     outputs: Mapped[Any] = mapped_column(JSON, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # LLM-specific metadata — null for non-LLM nodes
+    model: Mapped[str | None] = mapped_column(String, nullable=True)
+    provider: Mapped[str | None] = mapped_column(String, nullable=True)
+    token_usage: Mapped[Any] = mapped_column(JSON, nullable=True)
+    # e.g. {"input_tokens": 150, "output_tokens": 45, "total_tokens": 195}
+    cost_estimate: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     run: Mapped[RunModel] = relationship("RunModel", back_populates="node_runs")
+
+
+class KnowledgeBaseModel(Base):
+    """
+    A named vector store collection — a persistent RAG asset.
+
+    Chunk data lives inside the vector store (ChromaDB / pgvector).
+    This model tracks identity, configuration, and denormalised counters.
+    doc_count and chunk_count are incremented by vectorUpsert runs and
+    reset to 0 when chunks are cleared.
+    """
+    __tablename__ = "knowledge_bases"
+
+    id:              Mapped[str]      = mapped_column(String,              primary_key=True)
+    name:            Mapped[str]      = mapped_column(String,              nullable=False)
+    description:     Mapped[str|None] = mapped_column(Text,                nullable=True)
+    embedding_model: Mapped[str]      = mapped_column(String,              nullable=False)
+    chunk_size:      Mapped[int]      = mapped_column(Integer,             nullable=False, default=512)
+    chunk_overlap:   Mapped[int]      = mapped_column(Integer,             nullable=False, default=50)
+    doc_count:       Mapped[int]      = mapped_column(Integer,             nullable=False, default=0)
+    chunk_count:     Mapped[int]      = mapped_column(Integer,             nullable=False, default=0)
+    created_at:      Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at:      Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)

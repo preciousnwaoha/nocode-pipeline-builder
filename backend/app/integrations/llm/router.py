@@ -11,7 +11,9 @@ from typing import Dict, List, Tuple
 
 from app.integrations.llm.anthropic import ANTHROPIC_PROVIDER_CONFIG, AnthropicProvider
 from app.integrations.llm.base import BaseLLMProvider, ModelConfig, ProviderConfig
+from app.integrations.llm.gemini import GEMINI_PROVIDER_CONFIG, GeminiProvider
 from app.integrations.llm.openai import OPENAI_PROVIDER_CONFIG, OpenAIProvider
+from app.integrations.llm.openrouter import OPENROUTER_PROVIDER_CONFIG, OpenRouterProvider
 
 # ---------------------------------------------------------------------------
 # Provider registry — add new providers here
@@ -19,6 +21,8 @@ from app.integrations.llm.openai import OPENAI_PROVIDER_CONFIG, OpenAIProvider
 _REGISTERED_PROVIDERS: List[Tuple[BaseLLMProvider, ProviderConfig]] = [
     (OpenAIProvider(), OPENAI_PROVIDER_CONFIG),
     (AnthropicProvider(), ANTHROPIC_PROVIDER_CONFIG),
+    (GeminiProvider(), GEMINI_PROVIDER_CONFIG),
+    (OpenRouterProvider(), OPENROUTER_PROVIDER_CONFIG),
 ]
 
 # display_name → (provider instance, ModelConfig)

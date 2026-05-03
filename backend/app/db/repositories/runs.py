@@ -50,14 +50,36 @@ class RunRepository:
         row.completed_at = datetime.now(timezone.utc)
 
         for nr in node_results:
+            # Work on a copy so we can pop internal meta fields without mutating the
+            # original dict (the engine may reference it after this call returns).
+            outputs: dict = dict(nr.outputs or {})
+
+            # Extract LLM metadata written by LLMExecutor — not stored as user outputs
+            meta_model    = outputs.pop("_meta_model", None)
+            meta_provider = outputs.pop("_meta_provider", None)
+
+            # Token usage — present only for LLM nodes
+            input_tok  = outputs.pop("usage_input_tokens", None)
+            output_tok = outputs.pop("usage_output_tokens", None)
+            cost       = outputs.pop("cost_estimate", None)
+            token_usage = (
+                {"input_tokens": input_tok, "output_tokens": output_tok,
+                 "total_tokens": (input_tok or 0) + (output_tok or 0)}
+                if input_tok is not None else None
+            )
+
             self._s.add(NodeRunModel(
                 id=str(uuid.uuid4()),
                 run_id=run_id,
                 node_id=nr.node_id,
                 node_type=nr.node_id.rsplit("_", 1)[0] if "_" in nr.node_id else nr.node_id,
                 status="error" if nr.error else "success",
-                outputs=nr.outputs,
+                outputs=outputs,
                 error=nr.error,
+                model=meta_model,
+                provider=meta_provider,
+                token_usage=token_usage,
+                cost_estimate=cost,
             ))
 
         await self._s.commit()

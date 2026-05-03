@@ -11,6 +11,7 @@ import FileField from '../fields/FileField';
 import ApiTabsField from '../fields/ApiTabsField';
 import KeyValueField from '../fields/KeyValueField';
 import WorkflowPickerField from '../fields/WorkflowPickerField';
+import { KnowledgeBasePicker } from '../fields/KnowledgeBasePicker';
 
 /**
  * Renders different field types based on field configuration
@@ -49,16 +50,45 @@ export const FieldRenderer = ({ field, value, data, onChange, onBlur, currentNod
         />
       );
 
-    case 'dropdown':
+    case 'float':
+      return (
+        <input
+          type="number"
+          step={field.step ?? 0.1}
+          min={field.min ?? undefined}
+          max={field.max ?? undefined}
+          value={value ?? field.defaultValue ?? ''}
+          onChange={e => onChange(field.name, e.target.value === '' ? '' : parseFloat(e.target.value))}
+          onBlur={e => onBlur && onBlur(field.name, e.target.value)}
+          placeholder={String(field.defaultValue ?? '')}
+          className="w-full px-2 py-1.5 text-xs border border-gray-300 dark:border-border rounded bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-blue-500 transition-colors"
+        />
+      );
+
+    case 'dropdown': {
+      // Support dependent dropdowns: options filtered by another field's value
+      let options = field.options || [];
+      if (field.dependsOnField && field.optionsByDependency) {
+        const depValue = data?.[field.dependsOnField];
+        options = field.optionsByDependency[depValue] ?? field.options ?? [];
+      }
+      // If current value is not in the new option list, reset to first available
+      const currentValue = value ?? field.defaultValue ?? '';
+      const resolvedValue = options.includes(currentValue) ? currentValue : (options[0] ?? '');
+      if (resolvedValue !== currentValue && resolvedValue !== '') {
+        // Defer the reset to avoid setState-during-render
+        setTimeout(() => onChange(field.name, resolvedValue), 0);
+      }
       return (
         <Dropdown
-          value={value ?? field.defaultValue ?? ''}
+          value={resolvedValue}
           onChange={handleChange}
-          options={field.options || []}
+          options={options}
           label={field.label}
           desc={field.desc}
         />
       );
+    }
 
     case 'switch':
       return (
@@ -104,6 +134,14 @@ export const FieldRenderer = ({ field, value, data, onChange, onBlur, currentNod
     case 'workflowPicker':
       return (
         <WorkflowPickerField
+          value={value ?? field.defaultValue ?? ''}
+          onChange={handleChange}
+        />
+      );
+
+    case 'kbPicker':
+      return (
+        <KnowledgeBasePicker
           value={value ?? field.defaultValue ?? ''}
           onChange={handleChange}
         />
