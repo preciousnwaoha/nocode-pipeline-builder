@@ -14,7 +14,7 @@ from __future__ import annotations
 import uuid
 from typing import Any, Dict
 
-from app.db.engine import AsyncSessionLocal
+import app.db.engine as _db_engine
 from app.db.repositories.workflows import WorkflowRepository
 from app.domain.execution.context import NodeExecutionContext
 from app.domain.nodes.base import BaseNodeExecutor
@@ -37,7 +37,7 @@ class WorkflowNodeExecutor(BaseNodeExecutor):
             )
 
         # Load the workflow definition from the database
-        async with AsyncSessionLocal() as session:
+        async with _db_engine.AsyncSessionLocal() as session:
             repo = WorkflowRepository(session)
             row = await repo.get(workflow_id)
 

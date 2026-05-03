@@ -269,7 +269,11 @@ async def test_llm_executor_returns_response_field(mock_llm_response, mock_model
         )
         result = await LLMExecutor().execute(ctx)
 
-    assert result == {"response": "This is a mocked LLM response."}
+    assert result["response"] == "This is a mocked LLM response."
+    assert result["usage_input_tokens"] == 15
+    assert result["usage_output_tokens"] == 8
+    assert result["cost_estimate"] is not None
+    assert result["_meta_model"] == "gpt-4o"
 
 
 @pytest.mark.asyncio
@@ -381,6 +385,7 @@ def test_full_pipeline_with_mocked_llm(client, mock_llm_response, mock_model_con
     """The canonical test-sample pipeline should succeed end-to-end."""
     mock_provider = MagicMock()
     mock_provider.complete = AsyncMock(return_value=mock_llm_response)
+    mock_provider.config.name = "openai"
 
     with patch(
         "app.domain.nodes.executors.llm.get_provider_and_model",

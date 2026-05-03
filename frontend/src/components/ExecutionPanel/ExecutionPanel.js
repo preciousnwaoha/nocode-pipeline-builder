@@ -8,9 +8,9 @@
 //   ├─ Run button ───────────────────────────────┤
 //   └────────────────────────────────────────────┘
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../store';
-import { Play, Loader, CheckCircle, XCircle, FileText, Upload, Download, Image as ImageIcon, File, List, Clock, ChevronRight } from 'lucide-react';
+import { Play, Loader, CheckCircle, XCircle, FileText, Upload, Download, Image as ImageIcon, File, List, Clock, ChevronRight, Zap, Plus, Database } from 'lucide-react';
 
 const BACKEND = 'http://localhost:8000';
 
@@ -242,10 +242,33 @@ const OutputCard = ({ nodeId, output }) => {
 };
 
 // ---------------------------------------------------------------------------
+// Live streaming token display for LLM nodes
+// ---------------------------------------------------------------------------
+
+const StreamingTokenBox = ({ nodeId, token }) => (
+    <div className="border-l-2 border-l-blue-400 pl-3">
+        <div className="flex items-center gap-1.5 mb-1">
+            <Zap size={11} className="text-blue-400 flex-shrink-0 animate-pulse" />
+            <p className="text-[0.65rem] font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide font-mono flex-1">
+                {nodeId}
+            </p>
+            <span className="text-[0.6rem] px-1.5 py-0.5 rounded-full font-medium bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">
+                streaming
+            </span>
+        </div>
+        <div className="p-2 bg-slate-50 dark:bg-gray-800 border border-slate-200 dark:border-border rounded">
+            <p className="text-xs text-gray-800 dark:text-gray-200 font-mono break-all leading-relaxed whitespace-pre-wrap">
+                {token}<span className="inline-block w-1.5 h-3.5 bg-blue-500 dark:bg-blue-400 ml-0.5 animate-pulse align-text-bottom" />
+            </p>
+        </div>
+    </div>
+);
+
+// ---------------------------------------------------------------------------
 // Outputs section — shows placeholders pre-run, values post-run
 // ---------------------------------------------------------------------------
 
-const OutputsSection = ({ runStatus, runError, finalOutputs, nodeRunResults, outputNodes }) => {
+const OutputsSection = ({ runStatus, runError, finalOutputs, nodeRunResults, outputNodes, streamingTokens }) => {
     if (runStatus === 'idle') {
         if (outputNodes.length === 0) {
             return (
@@ -276,10 +299,16 @@ const OutputsSection = ({ runStatus, runError, finalOutputs, nodeRunResults, out
     }
 
     if (runStatus === 'running') {
+        const streamingEntries = Object.entries(streamingTokens || {});
         return (
-            <div className="flex items-center gap-2 text-blue-500">
-                <Loader size={13} className="animate-spin flex-shrink-0" />
-                <span className="text-xs">Executing nodes…</span>
+            <div className="space-y-3">
+                <div className="flex items-center gap-2 text-blue-500">
+                    <Loader size={13} className="animate-spin flex-shrink-0" />
+                    <span className="text-xs">Executing nodes…</span>
+                </div>
+                {streamingEntries.map(([nodeId, token]) => (
+                    token ? <StreamingTokenBox key={nodeId} nodeId={nodeId} token={token} /> : null
+                ))}
             </div>
         );
     }
@@ -331,6 +360,241 @@ const OutputsSection = ({ runStatus, runError, finalOutputs, nodeRunResults, out
             )}
         </div>
     );
+};
+
+// ---------------------------------------------------------------------------
+// Knowledge Base management section
+// ---------------------------------------------------------------------------
+
+const KnowledgeSection = () => {
+  const [kbs, setKbs]             = useState([]);
+  const [loading, setLoading]     = useState(true);
+  const [expanded, setExpanded]   = useState({});     // { [kbId]: bool }
+  const [chunks, setChunks]       = useState({});     // { [kbId]: ChunkRecord[] }
+  const [chunkLoading, setChunkLoading] = useState({}); // { [kbId]: bool }
+  const [chunkOffset, setChunkOffset]  = useState({});  // { [kbId]: int }
+  const [confirmClear, setConfirmClear] = useState(null); // kbId to confirm clear
+  const [confirmDelete, setConfirmDelete] = useState(null); // kbId to confirm delete
+  const [showCreate, setShowCreate] = useState(false);
+  const [newName, setNewName]       = useState('');
+  const [newModel, setNewModel]     = useState('text-embedding-3-small');
+  const [creating, setCreating]     = useState(false);
+
+  const CHUNK_PAGE = 20;
+
+  const fetchKBs = () => {
+    setLoading(true);
+    fetch(`${BACKEND}/knowledge-bases`)
+      .then(r => r.json())
+      .then(data => { setKbs(Array.isArray(data) ? data : []); setLoading(false); })
+      .catch(() => setLoading(false));
+  };
+
+  useEffect(() => { fetchKBs(); }, []);
+
+  const fetchChunks = async (kbId, reset = false) => {
+    const offset = reset ? 0 : (chunkOffset[kbId] || 0);
+    setChunkLoading(p => ({ ...p, [kbId]: true }));
+    try {
+      const r = await fetch(`${BACKEND}/knowledge-bases/${kbId}/chunks?limit=${CHUNK_PAGE}&offset=${offset}`);
+      const data = await r.json();
+      setChunks(p => ({
+        ...p,
+        [kbId]: reset ? data : [...(p[kbId] || []), ...data],
+      }));
+      setChunkOffset(p => ({ ...p, [kbId]: offset + data.length }));
+    } finally {
+      setChunkLoading(p => ({ ...p, [kbId]: false }));
+    }
+  };
+
+  const toggleExpand = (kbId) => {
+    const next = !expanded[kbId];
+    setExpanded(p => ({ ...p, [kbId]: next }));
+    if (next && !chunks[kbId]) fetchChunks(kbId, true);
+  };
+
+  const handleClear = async (kbId) => {
+    await fetch(`${BACKEND}/knowledge-bases/${kbId}/chunks`, { method: 'DELETE' });
+    setConfirmClear(null);
+    setChunks(p => ({ ...p, [kbId]: [] }));
+    setChunkOffset(p => ({ ...p, [kbId]: 0 }));
+    fetchKBs();
+  };
+
+  const handleDelete = async (kbId) => {
+    await fetch(`${BACKEND}/knowledge-bases/${kbId}`, { method: 'DELETE' });
+    setConfirmDelete(null);
+    setKbs(p => p.filter(k => k.id !== kbId));
+  };
+
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    if (!newName.trim()) return;
+    setCreating(true);
+    try {
+      const r = await fetch(`${BACKEND}/knowledge-bases`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newName.trim(), embedding_model: newModel }),
+      });
+      const kb = await r.json();
+      setKbs(p => [kb, ...p]);
+      setShowCreate(false);
+      setNewName('');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  if (loading) return <p className="text-xs text-gray-400 dark:text-gray-500 italic">Loading knowledge bases…</p>;
+
+  return (
+    <div className="space-y-3">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <p className="text-[0.65rem] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+          {kbs.length} Knowledge Base{kbs.length !== 1 ? 's' : ''}
+        </p>
+        <button
+          onClick={() => setShowCreate(s => !s)}
+          className="flex items-center gap-1 text-[0.65rem] px-2 py-0.5 rounded border border-blue-300 dark:border-blue-800 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors"
+        >
+          <Plus size={11} /> New
+        </button>
+      </div>
+
+      {/* Inline create form */}
+      {showCreate && (
+        <form onSubmit={handleCreate} className="p-2 border border-blue-200 dark:border-blue-900/50 rounded bg-blue-50 dark:bg-blue-900/10 space-y-1.5">
+          <input
+            type="text" value={newName} onChange={e => setNewName(e.target.value)}
+            placeholder="Knowledge base name" autoFocus
+            className="w-full px-2 py-1 text-xs border border-gray-300 dark:border-border rounded bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          />
+          <select value={newModel} onChange={e => setNewModel(e.target.value)}
+            className="w-full px-2 py-1 text-xs border border-gray-300 dark:border-border rounded bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-blue-500">
+            {['text-embedding-3-small','text-embedding-3-large','text-embedding-ada-002'].map(m => (
+              <option key={m} value={m}>{m}</option>
+            ))}
+          </select>
+          <div className="flex gap-1.5">
+            <button type="submit" disabled={creating || !newName.trim()}
+              className="flex-1 py-1 text-xs rounded bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50">
+              {creating ? 'Creating…' : 'Create'}
+            </button>
+            <button type="button" onClick={() => { setShowCreate(false); setNewName(''); }}
+              className="px-2 py-1 text-xs rounded border border-gray-300 dark:border-border text-gray-600 dark:text-gray-300">
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {kbs.length === 0 && !showCreate && (
+        <p className="text-xs text-gray-400 dark:text-gray-500 italic">
+          No knowledge bases yet — create one to start building RAG pipelines.
+        </p>
+      )}
+
+      {/* KB cards */}
+      {kbs.map(kb => (
+        <div key={kb.id} className="border border-slate-200 dark:border-border rounded overflow-hidden">
+          {/* Card header */}
+          <div className="px-3 py-2 bg-slate-50 dark:bg-gray-800/60">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-gray-800 dark:text-gray-200 truncate">{kb.name}</p>
+                <p className="text-[0.6rem] text-gray-400 dark:text-gray-500 font-mono mt-0.5">
+                  {kb.embedding_model} · {kb.chunk_count} chunks · {kb.doc_count} docs
+                </p>
+              </div>
+              <div className="flex items-center gap-1 flex-shrink-0">
+                {/* View chunks toggle */}
+                <button
+                  onClick={() => toggleExpand(kb.id)}
+                  className={[
+                    'text-[0.6rem] px-1.5 py-0.5 rounded border transition-colors',
+                    expanded[kb.id]
+                      ? 'border-blue-300 dark:border-blue-800 text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20'
+                      : 'border-gray-300 dark:border-border text-gray-500 dark:text-gray-400 hover:border-blue-300'
+                  ].join(' ')}
+                >
+                  {expanded[kb.id] ? 'Hide' : 'Chunks'}
+                </button>
+
+                {/* Clear */}
+                {confirmClear === kb.id ? (
+                  <button onClick={() => handleClear(kb.id)}
+                    className="text-[0.6rem] px-1.5 py-0.5 rounded bg-orange-500 text-white hover:bg-orange-600">
+                    Confirm
+                  </button>
+                ) : (
+                  <button onClick={() => setConfirmClear(kb.id)}
+                    className="text-[0.6rem] px-1.5 py-0.5 rounded border border-gray-300 dark:border-border text-gray-500 dark:text-gray-400 hover:border-orange-400 hover:text-orange-500 transition-colors">
+                    Clear
+                  </button>
+                )}
+
+                {/* Delete */}
+                {confirmDelete === kb.id ? (
+                  <button onClick={() => handleDelete(kb.id)}
+                    className="text-[0.6rem] px-1.5 py-0.5 rounded bg-red-500 text-white hover:bg-red-600">
+                    Delete
+                  </button>
+                ) : (
+                  <button onClick={() => setConfirmDelete(kb.id)}
+                    className="text-[0.6rem] px-1.5 py-0.5 rounded border border-gray-300 dark:border-border text-gray-500 dark:text-gray-400 hover:border-red-400 hover:text-red-500 transition-colors">
+                    <XCircle size={10} />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Chunk list */}
+          {expanded[kb.id] && (
+            <div className="border-t border-slate-200 dark:border-border">
+              {chunkLoading[kb.id] && !chunks[kb.id]?.length ? (
+                <p className="px-3 py-2 text-[0.6rem] text-gray-400 dark:text-gray-500 italic">Loading chunks…</p>
+              ) : chunks[kb.id]?.length === 0 ? (
+                <p className="px-3 py-2 text-[0.6rem] text-gray-400 dark:text-gray-500 italic">No chunks stored yet.</p>
+              ) : (
+                <>
+                  <ol className="divide-y divide-slate-100 dark:divide-border max-h-64 overflow-y-auto">
+                    {(chunks[kb.id] || []).map((chunk, i) => (
+                      <li key={chunk.id} className="px-3 py-1.5">
+                        <div className="flex gap-1.5 items-start">
+                          <span className="text-[0.55rem] font-mono text-gray-400 dark:text-gray-500 w-5 flex-shrink-0 text-right mt-[1px]">{i + 1}</span>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-[0.65rem] text-gray-700 dark:text-gray-300 font-mono leading-relaxed line-clamp-2 break-all">
+                              {chunk.text}
+                            </p>
+                            <p className="text-[0.55rem] text-gray-400 dark:text-gray-500 font-mono mt-0.5">
+                              doc: {chunk.doc_id.slice(0, 16)}… · chunk {chunk.chunk_index}
+                            </p>
+                          </div>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                  {(chunks[kb.id]?.length || 0) < kb.chunk_count && (
+                    <button
+                      onClick={() => fetchChunks(kb.id, false)}
+                      disabled={chunkLoading[kb.id]}
+                      className="w-full py-1.5 text-[0.65rem] text-blue-600 dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-gray-800/50 border-t border-slate-100 dark:border-border transition-colors"
+                    >
+                      {chunkLoading[kb.id] ? 'Loading…' : `Load more (${kb.chunk_count - (chunks[kb.id]?.length || 0)} remaining)`}
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
 };
 
 // ---------------------------------------------------------------------------
@@ -417,8 +681,23 @@ const HistorySection = ({ currentRunId }) => {
                   {(detail.node_runs || []).map(nr => (
                     <div key={nr.node_id} className="flex items-start gap-1.5">
                       {statusIcon[nr.status] ?? statusIcon.error}
-                      <div>
+                      <div className="flex-1 min-w-0">
                         <p className="text-[0.6rem] font-mono text-gray-700 dark:text-gray-300">{nr.node_id}</p>
+                        {nr.model && (
+                          <p className="text-[0.55rem] text-gray-400 dark:text-gray-500 font-mono">
+                            {nr.provider} · {nr.model}
+                          </p>
+                        )}
+                        {nr.token_usage && (
+                          <p className="text-[0.55rem] text-gray-400 dark:text-gray-500 font-mono">
+                            {nr.token_usage.input_tokens}↑ {nr.token_usage.output_tokens}↓ tokens
+                            {nr.cost_estimate != null && (
+                              <span className="ml-1 text-green-600 dark:text-green-400">
+                                ${nr.cost_estimate.toFixed(6)}
+                              </span>
+                            )}
+                          </p>
+                        )}
                         {nr.error && (
                           <p className="text-[0.55rem] text-red-500 dark:text-red-400 font-mono break-all">{nr.error}</p>
                         )}
@@ -454,6 +733,9 @@ export const ExecutionPanel = () => {
     const updateNodeField     = useStore(s => s.updateNodeField);
 
     const [activeTab, setActiveTab] = useState('all');
+    // { [nodeId]: accumulatedTokens } — live streaming text per LLM node
+    const [streamingTokens, setStreamingTokens] = useState({});
+    const abortRef = useRef(null);
 
     const isRunning      = runStatus === 'running';
     const inputNodes     = nodes.filter(n => n.data?.nodeType === 'input');
@@ -465,6 +747,7 @@ export const ExecutionPanel = () => {
         if (hasPendingEdges || isRunning) return;
 
         setRunning();
+        setStreamingTokens({});
 
         const payload = {
             nodes: nodes.map(n => ({ id: n.id, type: n.type, data: n.data })),
@@ -476,56 +759,115 @@ export const ExecutionPanel = () => {
             })),
         };
 
-        const runUrl = currentWorkflowId
-            ? `${BACKEND}/workflows/run?workflow_id=${encodeURIComponent(currentWorkflowId)}`
-            : `${BACKEND}/workflows/run`;
+        const streamUrl = currentWorkflowId
+            ? `${BACKEND}/workflows/run/stream?workflow_id=${encodeURIComponent(currentWorkflowId)}`
+            : `${BACKEND}/workflows/run/stream`;
 
-        let result;
+        const controller = new AbortController();
+        abortRef.current = controller;
+
+        let response;
         try {
-            const response = await fetch(runUrl, {
+            response = await fetch(streamUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
+                signal: controller.signal,
             });
             if (!response.ok) {
                 const body = await response.json().catch(() => ({}));
                 throw new Error(body.detail ?? `Server error (HTTP ${response.status})`);
             }
-            result = await response.json();
         } catch (err) {
-            setRunFailed(null, `Could not reach backend: ${err.message}`, {});
+            if (err.name !== 'AbortError') {
+                setRunFailed(null, `Could not reach backend: ${err.message}`, {});
+            }
             return;
         }
 
+        // Read SSE stream
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
         const nodeResultsMap = {};
-        (result.node_results ?? []).forEach(nr => {
-            nodeResultsMap[nr.node_id] = {
-                status: nr.error ? 'error' : 'success',
-                outputs: nr.outputs ?? {},
-                error: nr.error ?? null,
-            };
-        });
 
-        if (result.is_success) {
-            setRunComplete(result.run_id, nodeResultsMap, result.final_outputs ?? {});
-        } else {
-            setRunFailed(result.run_id, result.error ?? 'Run failed with no error detail.', nodeResultsMap);
+        try {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n\n');
+                buffer = lines.pop(); // keep incomplete chunk
+
+                for (const line of lines) {
+                    if (!line.startsWith('data: ')) continue;
+                    let event;
+                    try {
+                        event = JSON.parse(line.slice(6));
+                    } catch {
+                        continue;
+                    }
+
+                    switch (event.type) {
+                        case 'llm_token':
+                            setStreamingTokens(prev => ({
+                                ...prev,
+                                [event.node_id]: (prev[event.node_id] || '') + event.token,
+                            }));
+                            break;
+
+                        case 'node_completed':
+                        case 'node_failed':
+                            nodeResultsMap[event.node_id] = {
+                                status: event.type === 'node_completed' ? 'success' : 'error',
+                                outputs: event.outputs ?? {},
+                                error: event.error ?? null,
+                                token_usage: event.token_usage ?? null,
+                                cost_estimate: event.cost_estimate ?? null,
+                                model: event.model ?? null,
+                                provider: event.provider ?? null,
+                            };
+                            break;
+
+                        case 'run_completed':
+                            setStreamingTokens({});
+                            setRunComplete(event.run_id, nodeResultsMap, event.final_outputs ?? {});
+                            break;
+
+                        case 'run_failed':
+                            setStreamingTokens({});
+                            setRunFailed(event.run_id, event.error ?? 'Run failed.', nodeResultsMap);
+                            break;
+
+                        default:
+                            break;
+                    }
+                }
+            }
+        } catch (err) {
+            if (err.name !== 'AbortError') {
+                setStreamingTokens({});
+                setRunFailed(null, `Stream interrupted: ${err.message}`, nodeResultsMap);
+            }
         }
     };
 
     const tabs = [
-        { id: 'all',     label: 'All' },
-        { id: 'inputs',  label: `Inputs${inputNodes.length ? ` (${inputNodes.length})` : ''}` },
-        { id: 'outputs', label: `Outputs${outputNodes.length ? ` (${outputNodes.length})` : ''}` },
-        { id: 'history', label: 'History' },
+        { id: 'all',       label: 'All' },
+        { id: 'inputs',    label: `Inputs${inputNodes.length ? ` (${inputNodes.length})` : ''}` },
+        { id: 'outputs',   label: `Outputs${outputNodes.length ? ` (${outputNodes.length})` : ''}` },
+        { id: 'history',   label: 'History' },
+        { id: 'knowledge', label: 'Knowledge' },
     ];
 
-    const showInputs  = activeTab === 'all' || activeTab === 'inputs';
-    const showOutputs = activeTab === 'all' || activeTab === 'outputs';
-    const showHistory = activeTab === 'history';
+    const showInputs    = activeTab === 'all' || activeTab === 'inputs';
+    const showOutputs   = activeTab === 'all' || activeTab === 'outputs';
+    const showHistory   = activeTab === 'history';
+    const showKnowledge = activeTab === 'knowledge';
 
     return (
-        <div className="w-72 flex-shrink-0 border-l border-slate-200 dark:border-border bg-white dark:bg-surface flex flex-col overflow-hidden">
+        <div className="w-full border-l border-slate-200 dark:border-border bg-white dark:bg-surface flex flex-col overflow-hidden">
             {/* Panel header */}
             <div className="px-4 py-3 border-b border-slate-200 dark:border-border flex-shrink-0">
                 <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100">Pipeline Runner</h2>
@@ -590,6 +932,7 @@ export const ExecutionPanel = () => {
                             finalOutputs={finalOutputs}
                             nodeRunResults={nodeRunResults}
                             outputNodes={outputNodes}
+                            streamingTokens={streamingTokens}
                         />
                     </div>
                 )}
@@ -601,6 +944,13 @@ export const ExecutionPanel = () => {
                             Run History
                         </h3>
                         <HistorySection currentRunId={runId} />
+                    </div>
+                )}
+
+                {/* ── Knowledge ── */}
+                {showKnowledge && (
+                    <div className="px-4 py-4">
+                        <KnowledgeSection />
                     </div>
                 )}
             </div>

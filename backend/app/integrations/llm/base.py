@@ -7,6 +7,7 @@ ProviderConfig     — per-provider settings: name, models, API key env var
 LLMRequest         — normalised input to any provider (already variable-resolved)
 LLMResponse        — normalised output from any provider
 LLMUsage           — token counts for cost tracking
+LLMStreamChunk     — one streamed token fragment
 BaseLLMProvider    — abstract interface every provider must implement
 
 Only the `chat` capability is wired up in this implementation. The structures
@@ -17,7 +18,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import AsyncGenerator, List, Optional
 
 
 @dataclass
@@ -69,7 +70,7 @@ class LLMRequest:
     By the time this reaches a provider, all {{ var }} references in system/prompt
     have already been resolved by the execution engine.
     """
-    model: str               # frontend display_name (e.g. "gpt-4", "claude-3")
+    model: str               # frontend display_name (e.g. "gpt-4o", "claude-sonnet-4-6")
     system: str
     prompt: str
     temperature: Optional[float] = None   # None → use model's default_temperature
@@ -89,6 +90,14 @@ class LLMResponse:
     usage: LLMUsage
 
 
+@dataclass
+class LLMStreamChunk:
+    """One fragment from a streaming completion."""
+    token: str
+    is_final: bool = False
+    usage: Optional[LLMUsage] = None  # populated only on the final chunk
+
+
 class BaseLLMProvider(ABC):
     def __init__(self, config: ProviderConfig) -> None:
         self._config = config
@@ -104,3 +113,16 @@ class BaseLLMProvider(ABC):
         or re-raises SDK errors with added context.
         """
         ...
+
+    async def stream_complete(
+        self, request: LLMRequest
+    ) -> AsyncGenerator[LLMStreamChunk, None]:
+        """
+        Async generator yielding LLMStreamChunk objects.
+
+        Default implementation: calls complete() and yields the full response as
+        a single final chunk. Providers that support real token streaming override
+        this method to yield tokens as they arrive.
+        """
+        response = await self.complete(request)
+        yield LLMStreamChunk(token=response.content, is_final=True, usage=response.usage)

@@ -149,6 +149,8 @@ NODE_SPECS: Dict[str, NodeSpec] = {
         type="llm",
         label="LLM",
         fields=[
+            # provider is frontend-only UX; backend routing is by model display name
+            NodeFieldSpec(name="provider",    field_type="str",   required=False),
             NodeFieldSpec(name="system",      field_type="str",   required=False),
             NodeFieldSpec(name="prompt",      field_type="str",   required=True),
             NodeFieldSpec(
@@ -156,17 +158,28 @@ NODE_SPECS: Dict[str, NodeSpec] = {
                 field_type="enum",
                 required=True,
                 # Keep in sync with: frontend llmNode.config.js options
-                #                    openai.py OPENAI_PROVIDER_CONFIG
-                #                    anthropic.py ANTHROPIC_PROVIDER_CONFIG
+                #   openai.py, anthropic.py, gemini.py, openrouter.py provider configs
                 enum_values=(
+                    # OpenAI
                     "gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini",
+                    # Anthropic
                     "claude-opus-4-7", "claude-sonnet-4-6", "claude-haiku-4-5",
+                    # Gemini
+                    "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash",
+                    # OpenRouter (or/ prefix)
+                    "or/claude-3.5-sonnet", "or/gemini-2.0-flash",
+                    "or/llama-3.3-70b", "or/deepseek-r1", "or/mistral-small",
                 ),
             ),
             NodeFieldSpec(name="temperature", field_type="float", required=False, min_value=0.0, max_value=2.0),
             NodeFieldSpec(name="maxTokens",   field_type="int",   required=False, min_value=1,   max_value=32768),
         ],
-        outputs=[OutputField(name="response")],
+        outputs=[
+            OutputField(name="response"),
+            OutputField(name="usage_input_tokens"),
+            OutputField(name="usage_output_tokens"),
+            OutputField(name="cost_estimate"),
+        ],
     ),
 
     # -------------------------------------------------------------------------
@@ -411,6 +424,67 @@ NODE_SPECS: Dict[str, NodeSpec] = {
         ],
         outputs=[
             OutputField(name="output"),
+        ],
+    ),
+
+    # -------------------------------------------------------------------------
+    # textSplitter — splits text into overlapping chunks for RAG ingestion
+    # chunk_size / chunk_overlap are optional int fields; validated at runtime
+    # -------------------------------------------------------------------------
+    "textSplitter": NodeSpec(
+        type="textSplitter",
+        label="Text Splitter",
+        fields=[
+            NodeFieldSpec(name="text",          field_type="str", required=True),
+            NodeFieldSpec(name="chunk_size",    field_type="int", required=False,
+                          min_value=50, max_value=8192),
+            NodeFieldSpec(name="chunk_overlap", field_type="int", required=False,
+                          min_value=0,  max_value=4096),
+        ],
+        outputs=[
+            OutputField(name="chunks"),
+            OutputField(name="chunk_count"),
+        ],
+    ),
+
+    # -------------------------------------------------------------------------
+    # vectorUpsert — embeds chunks and stores them in a Knowledge Base
+    # knowledge_base_id is a runtime reference; validated by executor
+    # -------------------------------------------------------------------------
+    "vectorUpsert": NodeSpec(
+        type="vectorUpsert",
+        label="Vector Upsert",
+        fields=[
+            NodeFieldSpec(name="chunks",            field_type="str", required=True),
+            NodeFieldSpec(name="knowledge_base_id", field_type="str", required=True),
+            NodeFieldSpec(name="doc_id",            field_type="str", required=False),
+            NodeFieldSpec(name="metadata",          field_type="str", required=False),
+        ],
+        outputs=[
+            OutputField(name="upserted_count"),
+            OutputField(name="doc_id"),
+        ],
+    ),
+
+    # -------------------------------------------------------------------------
+    # vectorRetrieve — embeds a query and searches a Knowledge Base
+    # -------------------------------------------------------------------------
+    "vectorRetrieve": NodeSpec(
+        type="vectorRetrieve",
+        label="Vector Retrieve",
+        fields=[
+            NodeFieldSpec(name="query",             field_type="str",   required=True),
+            NodeFieldSpec(name="knowledge_base_id", field_type="str",   required=True),
+            NodeFieldSpec(name="top_k",             field_type="int",   required=False,
+                          min_value=1, max_value=20),
+            NodeFieldSpec(name="score_threshold",   field_type="float", required=False,
+                          min_value=0.0, max_value=1.0),
+        ],
+        outputs=[
+            OutputField(name="results"),
+            OutputField(name="result_scores"),
+            OutputField(name="result_metadata"),
+            OutputField(name="context"),
         ],
     ),
 }
