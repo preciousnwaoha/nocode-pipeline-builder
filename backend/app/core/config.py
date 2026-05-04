@@ -25,9 +25,14 @@ class Settings(BaseSettings):
     max_text_extract_bytes: int = 1 * 1024 * 1024
     # Enable in production to resolve outbound HTTP hosts and reject private IPs.
     enforce_dns_egress_checks: bool = False
-    # Vector store — "chroma" (local default) | "pgvector" (production)
+    # Database — SQLite for local dev; set postgresql+asyncpg://... for pgvector prod
+    database_url: str = "sqlite+aiosqlite:///./nocode_pipeline.db"
+    # Vector store — "chroma" (local dev) | "pgvector" (self-hosted prod) | "pinecone" (managed cloud)
     vector_store_type: str = "chroma"
     chroma_persist_dir: str = "./chroma_db"
+    # Pinecone — only used when vector_store_type = "pinecone"
+    pinecone_api_key: Optional[str] = None
+    pinecone_index_name: Optional[str] = None
     # Embedding providers — falls back to openai_api_key when not set
     openai_embedding_key: Optional[str] = None
 

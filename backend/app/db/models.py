@@ -5,6 +5,7 @@ WorkflowModel      — a saved workflow (name + definition JSON)
 RunModel           — a record of one pipeline execution
 NodeRunModel       — per-node result within a run
 KnowledgeBaseModel — a named vector store collection (persistent RAG asset)
+VectorChunkModel   — chunk storage for the pgvector backend (not used by chroma/pinecone)
 """
 from __future__ import annotations
 
@@ -113,3 +114,38 @@ class KnowledgeBaseModel(Base):
     chunk_count:     Mapped[int]      = mapped_column(Integer,             nullable=False, default=0)
     created_at:      Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at:      Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+def _vector_type():
+    """Return pgvector Vector(1536) type. Lazy import so SQLite dev path doesn't require pgvector."""
+    try:
+        from pgvector.sqlalchemy import Vector
+        return Vector(1536)
+    except ImportError:
+        # Fallback for environments without pgvector installed (pure SQLite dev).
+        # VectorChunkModel won't be queried in that case.
+        from sqlalchemy import LargeBinary
+        return LargeBinary
+
+
+class VectorChunkModel(Base):
+    """
+    Chunk storage for the pgvector backend.
+
+    Not used by ChromaDB (local dev) or Pinecone — those backends manage
+    their own storage. Only present in the schema when DATABASE_URL points
+    at a PostgreSQL instance with the pgvector extension installed.
+
+    embedding is vector(1536) — supports text-embedding-3-small and ada-002.
+    For 3-large (3072-dim), a schema migration is required.
+    """
+    __tablename__ = "vector_chunks"
+
+    id:          Mapped[str] = mapped_column(String,  primary_key=True)
+    kb_id:       Mapped[str] = mapped_column(String,  nullable=False, index=True)
+    doc_id:      Mapped[str] = mapped_column(String,  nullable=False)
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    text:        Mapped[str] = mapped_column(Text,    nullable=False)
+    metadata_:   Mapped[Any] = mapped_column("metadata", JSON, nullable=True)
+    # pgvector column — type resolved lazily so the model file loads on SQLite too
+    embedding:   Mapped[Any] = mapped_column(_vector_type(), nullable=False)
