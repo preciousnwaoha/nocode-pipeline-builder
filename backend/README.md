@@ -15,6 +15,12 @@ echo "OPENAI_API_KEY=sk-..." > .env
 uvicorn app.main:app --reload
 ```
 
+<!-- or
+```
+cd backend
+python -m uvicorn app.main:app --reload
+``` -->
+
 Server runs at `http://localhost:8000`. Docs at `http://localhost:8000/docs`.
 
 SQLite and ChromaDB initialise automatically — no database setup needed for local dev.

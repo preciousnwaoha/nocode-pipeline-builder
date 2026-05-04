@@ -16,11 +16,10 @@
 
 ---
 
-<!-- VIDEO PLACEHOLDER — replace with actual demo video/gif -->
-<div align="center">
-  <img src="https://placehold.co/900x500/1a1a2e/ffffff?text=Product+Demo+Video" alt="Product Demo" width="900" />
-  <p><em>[ Product demo video goes here ]</em></p>
-</div>
+https://github.com/user-attachments/assets/5cff1b63-8ca8-41b0-aad0-abce7f1199c6
+<!-- <div align="center">
+  <video src="https://github.com/user-attachments/assets/5cff1b63-8ca8-41b0-aad0-abce7f1199c6" controls width="900"></video>
+</div> -->
 
 ---
 
