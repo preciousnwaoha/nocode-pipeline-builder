@@ -68,6 +68,13 @@ export const llmNodeConfig = {
       desc: 'Output token limit',
       halfWidth: true,
     },
+    {
+      type: 'switch',
+      name: 'stream',
+      label: 'Stream response',
+      defaultValue: true,
+      desc: 'Stream tokens as they arrive',
+    },
   ],
 
   outputFields: [

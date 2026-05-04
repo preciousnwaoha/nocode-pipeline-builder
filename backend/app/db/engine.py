@@ -30,11 +30,56 @@ class Base(DeclarativeBase):
 
 
 async def init_db() -> None:
-    """Create all tables if they don't exist. Called once at startup."""
-    # Import models so Base.metadata knows about them before create_all
-    import app.db.models  # noqa: F401
+    """
+    Create all tables on startup.
+
+    SQLite (local dev): detects schema drift (e.g. newly added columns) and
+    drops + recreates all tables automatically. This avoids silent failures when
+    the ORM model gains new columns but the on-disk file was created with an
+    older schema.
+
+    PostgreSQL (prod): create_all is skipped — Alembic owns the schema.
+    Run `alembic upgrade head` before starting the server.
+    """
+    import app.db.models  # noqa: F401 — registers models with Base.metadata
+
+    is_sqlite = DATABASE_URL.startswith("sqlite")
+
+    if not is_sqlite:
+        # PostgreSQL path — Alembic manages the schema, nothing to do here.
+        return
+
     async with engine.begin() as conn:
+        # Check for schema drift by inspecting the actual columns on disk.
+        schema_ok = await conn.run_sync(_sqlite_schema_matches)
+        if not schema_ok:
+            import logging
+            logging.getLogger(__name__).warning(
+                "SQLite schema is out of date — dropping and recreating all tables. "
+                "This is safe for local development. Run the server again if needed."
+            )
+            await conn.run_sync(Base.metadata.drop_all)
+
         await conn.run_sync(Base.metadata.create_all)
+
+
+def _sqlite_schema_matches(sync_conn) -> bool:
+    """
+    Return True if every column in every ORM model exists in the on-disk SQLite
+    database. Returns True (vacuously) if no tables exist yet.
+    """
+    from sqlalchemy import inspect, text
+    inspector = inspect(sync_conn)
+    existing_tables = inspector.get_table_names()
+
+    for table in Base.metadata.sorted_tables:
+        if table.name not in existing_tables:
+            continue  # table doesn't exist yet — create_all will add it
+        existing_cols = {col["name"] for col in inspector.get_columns(table.name)}
+        model_cols = {col.name for col in table.columns}
+        if not model_cols.issubset(existing_cols):
+            return False  # at least one column is missing
+    return True
 
 
 async def get_session() -> AsyncSession:
