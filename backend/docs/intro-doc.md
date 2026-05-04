@@ -118,18 +118,20 @@ This separation keeps the project maintainable, testable, and easy for contribut
 
 ## The backend stack
 
-The working stack direction is:
+### Currently implemented
 
 * **Python 3.12+**
-* **FastAPI**
-* **Pydantic v2**
-* **PostgreSQL / Supabase** as the system of record
-* **Redis** for caching, locking, and ephemeral execution state
-* **pgvector** as the default vector layer
-* **Pinecone** as a later pluggable vector option
-* **Supabase Storage** or **S3-compatible storage** for files and artifacts
-* **OpenTelemetry** and structured logging for observability
-* **LangChain / LangGraph** used selectively, not as the core platform
+* **FastAPI** — HTTP API and SSE streaming
+* **Pydantic v2** — validation and config
+* **SQLite** (local dev) / **PostgreSQL** (production) via SQLAlchemy async
+* **ChromaDB** (local dev) / **pgvector** (self-hosted prod) / **Pinecone** (managed cloud) — vector store, pluggable via `VECTOR_STORE_TYPE`
+* **Alembic** — database migrations for PostgreSQL
+
+### Planned / not yet implemented
+
+* **Redis** — caching, locking, ephemeral execution state
+* **S3-compatible object storage** — for production file handling
+* **OpenTelemetry** — distributed tracing
 
 The goal is to keep the system practical, modern, and open-source friendly.
 
@@ -206,48 +208,11 @@ This graph-first model is what makes the project powerful.
 
 ---
 
-## How the project supports learning and mastery
+## Where third-party libraries fit
 
-This project is also a deliberate way to master modern LLM engineering.
+The project does not use LangChain or LangGraph as its foundation. All core workflow logic — graph validation, variable resolution, execution ordering, node dispatch — is implemented natively. This keeps the codebase readable, testable, and not subject to breaking changes in third-party orchestration libraries.
 
-It is designed to force practical experience with:
-
-* async Python
-* provider abstraction
-* prompt and tool orchestration
-* structured output handling
-* retrieval-augmented generation
-* vector databases
-* caching for cost reduction
-* run tracing and observability
-* evaluation workflows
-* workflow versioning
-* plugin architecture
-* open-source project design
-
-The goal is not just to use the latest tools.
-
-The goal is to understand how they fit together in a real system.
-
----
-
-## Where LangChain and LangGraph fit
-
-LangChain is included as a skill-building and market-relevant layer, but it must not take over the platform.
-
-It can be used for:
-
-* provider utilities
-* retrievers
-* tool wrappers
-* chain helpers
-* agent-style subflows
-
-LangGraph can be introduced later for graph-oriented agent patterns.
-
-But the no-code workflow engine itself remains backend-native.
-
-That keeps the project coherent and prevents the architecture from being shaped around a library instead of around the product.
+Third-party libraries can be used inside individual node executors or integration adapters where they provide genuine value (e.g. provider SDKs, document parsers, utility helpers), but they must not own the workflow engine or its data contracts.
 
 ---
 
@@ -287,52 +252,19 @@ The project should keep becoming more useful without losing clarity.
 
 ---
 
-## What makes this project valuable as an open-source portfolio piece
+## Who this document is for
 
-This is not a throwaway demo.
-
-It demonstrates the ability to build and maintain:
-
-* a real backend architecture
-* a workflow execution engine
-* a plugin-ready node system
-* AI provider integrations
-* caching and retrieval systems
-* a strong frontend/backend contract
-* a serious open-source codebase with documentation
-
-That combination shows senior-level engineering judgment.
-
----
-
-## The intended audience
-
-This document is meant to help any person, engineer, AI assistant, or code agent quickly understand:
+This document is for engineers who want to understand:
 
 * what the project is
 * what problem it solves
 * how the system is structured
 * what the backend owns
 * how the frontend and backend fit together
-* what the learning goals are
 * how the project is expected to grow
 
 ---
 
----
-## Another picture
-
-1. Validate workflow (validate a WorkflowDefinition without saving or running)
-2. Save workflow (persist as a WorkflowRecord with id, owner_id, name, timestamps)
-3. Load workflow (fetch a WorkflowRecord by id, returning its WorkflowDefinition)
-4. Version workflow (attach versions to a WorkflowRecord so history is preserved)
-5. Run workflow (execute a saved WorkflowRecord; creates an ExecutionRun keyed to workflow_id)
-6. Store run history (ExecutionRun + NodeRun records, always grouped by workflow_id)
-7. Show past runs in UI (list runs for a workflow; frontend currently manages one workflow at a time but the API returns lists from day one)
-8. Add sharing / permissions
-9. Add collaboration / public links
-
-
 ## One-sentence summary
 
-This project is an open-source, no-code AI workflow platform that lets users visually build, run, and evolve AI pipelines while also serving as a serious backend and LLM engineering playground.
+This project is an open-source, no-code AI workflow platform that lets users visually build, run, and evolve AI pipelines.
