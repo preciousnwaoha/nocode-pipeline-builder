@@ -253,13 +253,20 @@ class ExecutionEngine:
                 resolved_inputs=resolved,
             )
 
+            # The LLM node exposes a "stream" toggle (default True).
+            # When disabled, call execute() directly — no token events are emitted.
+            use_streaming = bool(node.data.get("stream", True))
+
             try:
                 outputs: Dict[str, Any] = {}
-                async for event in executor.stream_execute(ctx):
-                    if event["type"] == "token":
-                        yield {"type": "llm_token", "node_id": node_id, "token": event["token"]}
-                    elif event["type"] == "done":
-                        outputs = event["outputs"]
+                if use_streaming:
+                    async for event in executor.stream_execute(ctx):
+                        if event["type"] == "token":
+                            yield {"type": "llm_token", "node_id": node_id, "token": event["token"]}
+                        elif event["type"] == "done":
+                            outputs = event["outputs"]
+                else:
+                    outputs = await executor.execute(ctx)
 
                 node_outputs[node_id] = outputs
 
