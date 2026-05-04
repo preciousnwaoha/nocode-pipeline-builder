@@ -15,7 +15,12 @@ google-genai>=1.74.0
 
 # Database (SQLite for dev; swap engine URL for Postgres in production)
 sqlalchemy[asyncio]>=2.0.0
-aiosqlite>=0.20.0
+aiosqlite>=0.20.0          # SQLite async driver (local dev)
+asyncpg>=0.29.0            # PostgreSQL async driver (pgvector prod)
+pgvector>=0.3.0            # pgvector SQLAlchemy integration (pgvector prod)
+alembic>=1.13.0            # Schema migrations (pgvector prod)
+pinecone>=4.0.0            # Pinecone client (managed cloud prod)
+chromadb>=1.5.8            # Chroma (local dev alt for pgvector)
 
 # Testing
 pytest>=8.2.0

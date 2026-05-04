@@ -1,20 +1,20 @@
 """
 Database engine and session factory.
 
-Dev: SQLite via aiosqlite  (file: ./nocode_pipeline.db next to the process CWD)
-Prod: swap DATABASE_URL for postgresql+asyncpg://...
+Dev default: SQLite via aiosqlite (file: ./nocode_pipeline.db).
+Prod: set DATABASE_URL=postgresql+asyncpg://... in .env to switch to PostgreSQL.
 
-Tables are created on startup via create_all — no migration tool needed until
-the schema stabilises, at which point Alembic can be added.
+For SQLite (local dev): tables are created on startup via create_all.
+For PostgreSQL (pgvector prod): run `alembic upgrade head` — Alembic owns the schema.
 """
 from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
-DATABASE_URL = "sqlite+aiosqlite:///./nocode_pipeline.db"
-# # Production
-# DATABASE_URL = "postgresql+asyncpg://user:pass@host/dbname"
+from app.core.config import settings
+
+DATABASE_URL = settings.database_url
 
 engine = create_async_engine(DATABASE_URL, echo=False, future=True)
 
